@@ -4,6 +4,12 @@ import { setupVite, serveStatic, log } from "./vite";
 import session from "express-session";
 import { storage } from "./storage";
 
+// Vercel does not always set NODE_ENV for functions, so treat Vercel as production
+const isVercel = Boolean(process.env.VERCEL);
+if (isVercel && !process.env.NODE_ENV) {
+  process.env.NODE_ENV = "production";
+}
+
 // Verify required environment variables
 if (!process.env.SESSION_SECRET) {
   throw new Error("SESSION_SECRET environment variable is not set");
@@ -68,7 +74,6 @@ app.use((req, res, next) => {
 });
 
 const port = Number(process.env.PORT) || 5000;
-const isVercel = Boolean(process.env.VERCEL);
 
 async function initialize() {
   log("Starting server initialization...");
@@ -86,7 +91,7 @@ async function initialize() {
   });
 
   // Setup Vite only in development
-  if (app.get("env") === "development") {
+  if (!isVercel && app.get("env") === "development") {
     log("Setting up Vite middleware for development...");
     await setupVite(app, server);
     log("Vite middleware setup complete");
