@@ -90,7 +90,8 @@ async function initialize() {
     log("Setting up Vite middleware for development...");
     await setupVite(app, server);
     log("Vite middleware setup complete");
-  } else {
+  } else if (!isVercel) {
+    // On Vercel the built files in dist/public are served by Vercel itself
     log("Setting up static file serving for production...");
     serveStatic(app);
   }
