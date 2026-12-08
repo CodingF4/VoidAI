@@ -21,7 +21,6 @@ export function log(message: string, source = "express") {
 export async function setupVite(app: Express, server: Server) {
   // Loaded only in development so production/Vercel does not need the Vite dev tooling
   const { createServer: createViteServer, createLogger } = await import("vite");
-  const viteConfig = (await import("../vite.config")).default;
   const viteLogger = createLogger();
   const serverOptions = {
     middlewareMode: true,
@@ -30,8 +29,8 @@ export async function setupVite(app: Express, server: Server) {
   };
 
   const vite = await createViteServer({
-    ...viteConfig,
-    configFile: false,
+    // Vite reads vite.config.ts itself, so the production bundle never imports Vite
+    configFile: path.resolve(process.cwd(), "vite.config.ts"),
     customLogger: {
       ...viteLogger,
       error: (msg, options) => {
