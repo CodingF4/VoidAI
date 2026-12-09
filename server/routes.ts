@@ -2,7 +2,7 @@ import type { Express, Request, Response, NextFunction } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { insertMessageSchema, insertPreferenceSchema, guestToFullAccountSchema } from "@shared/schema";
-import { generateResponse, generateSummary, generateSuggestions, analyzeTopicConnections, processFileWithAI } from "./gemini";
+import { AIUnavailableError, generateResponse, generateSummary, generateSuggestions, analyzeTopicConnections, processFileWithAI } from "./gemini";
 import { setupAuth } from "./auth";
 import multer from "multer";
 import path from "path";
@@ -226,6 +226,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
     } catch (error: any) {
       console.error("Error processing message:", error);
+      if (error instanceof AIUnavailableError) {
+        return res.status(503).json({ message: error.message });
+      }
       if (error?.issues?.length) {
         return res.status(400).json({ message: "That message could not be sent. Please check it and try again." });
       }

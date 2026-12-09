@@ -19,6 +19,13 @@ Writing style:
 - The chat window shows plain text only, so do not use Markdown symbols (no **bold**, no # headings, no backticks). For lists, put each item on its own line starting with "1." or "-".
 - If you are not sure about something, say so instead of guessing.`;
 
+export class AIUnavailableError extends Error {
+  constructor() {
+    super("The AI is busy or unavailable right now. Please try again in a moment.");
+    this.name = "AIUnavailableError";
+  }
+}
+
 type ChatMessage = { role: string; content: string };
 
 function toGeminiContents(messages: ChatMessage[]): Array<{ role: "user" | "model"; parts: Array<{ text: string }> }> {
@@ -71,7 +78,8 @@ export async function generateResponse(messages: ChatMessage[]): Promise<string>
     return result.response.text() || "I apologize, I couldn't generate a response.";
   } catch (error: any) {
     console.error("Gemini API error:", error);
-    return "I apologize, but I encountered an error. Please try again.";
+    // Let the route report a real error instead of saving a fake "assistant" message.
+    throw new AIUnavailableError();
   }
 }
 
