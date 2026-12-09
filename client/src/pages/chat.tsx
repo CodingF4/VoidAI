@@ -175,8 +175,8 @@ export default function Chat() {
 
   const newChat = async () => {
     closeDrawer();
-    // Already on an empty chat? Just stay there instead of making another empty one.
-    if (activeIdRef.current === null || (messages.length === 0 && !pending)) return;
+    // Already on an empty chat that exists? Stay there instead of making another empty one.
+    if (activeIdRef.current !== null && messages.length === 0 && !pending) return;
     try {
       const created = await createConversation.mutateAsync(undefined);
       setRevealId(null);

@@ -89,7 +89,7 @@ export default function AuthPage() {
               type="button"
               onClick={continueAsGuest}
               disabled={guestPending}
-              className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-b from-glow to-glow-strong py-4 text-[17px] font-semibold text-white shadow-glow transition hover:brightness-110 disabled:opacity-70 md:w-auto md:px-8"
+              className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-b from-glow-strong to-glow-deep py-4 text-[17px] font-semibold text-white shadow-glow transition hover:brightness-110 disabled:opacity-70 md:w-auto md:px-8"
             >
               {guestPending ? (
                 <>
@@ -283,7 +283,7 @@ function AuthSheet({
           <button
             type="submit"
             disabled={mutation.isPending}
-            className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-b from-glow to-glow-strong py-4 text-[17px] font-semibold text-white shadow-glow transition hover:brightness-110 disabled:opacity-70"
+            className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-b from-glow-strong to-glow-deep py-4 text-[17px] font-semibold text-white shadow-glow transition hover:brightness-110 disabled:opacity-70"
           >
             {mutation.isPending && <Loader2 className="h-5 w-5 animate-spin" />}
             {submitLabel}

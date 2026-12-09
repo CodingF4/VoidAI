@@ -96,7 +96,7 @@ export function MessageInput({
           placeholder={
             isBusy ? "VOID CHAT is writing…" : selectedFile ? "Ask about this file…" : "Message VOID CHAT"
           }
-          className="max-h-[168px] min-h-[40px] flex-1 resize-none bg-transparent py-2 text-[16px] leading-6 text-ink placeholder:text-ink-mute focus:outline-none"
+          className="max-h-[168px] min-h-[44px] flex-1 resize-none bg-transparent py-2 text-[16px] leading-6 text-ink placeholder:text-ink-mute focus:outline-none"
           aria-label="Message"
         />
         {isBusy ? (
