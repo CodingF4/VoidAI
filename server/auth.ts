@@ -150,6 +150,17 @@ export function setupAuth(app: Express) {
 
 /** Turn zod validation errors into one readable sentence; hide anything unexpected. */
 function friendlyError(error: any): string {
-  if (error?.issues?.length) return error.issues.map((i: any) => i.message).join(". ");
+  if (error?.issues?.length) {
+    return error.issues
+      .map((i: any) => {
+        const field = i.path?.[i.path.length - 1];
+        // Zod's default for a missing field is just "Required"; say which one.
+        if (i.message === "Required" && typeof field === "string") {
+          return `${field.charAt(0).toUpperCase()}${field.slice(1)} is required`;
+        }
+        return i.message;
+      })
+      .join(". ");
+  }
   return "Something went wrong. Please try again.";
 }
