@@ -123,15 +123,14 @@ export default function Chat() {
 
       const targetId = data.conversation?.id ?? conversationId;
       if (data.conversation) upsertConversation(data.conversation); // new title + moves to the top
-      if (targetId !== null) {
-        const list = await apiRequest("GET", `/api/conversations/${targetId}/messages`);
-        queryClient.setQueryData(conversationMessagesKey(targetId), await list.json());
-      }
-      // Only jump to the chat if the person is still looking at the one they sent from.
+      const fresh =
+        targetId !== null ? await (await apiRequest("GET", `/api/conversations/${targetId}/messages`)).json() : null;
+      // Only jump to the chat (and type out the reply) if the person is still looking at the one they sent from.
       if (activeIdRef.current === conversationId && targetId !== null) {
         setActiveId(targetId);
-        setRevealId(data.aiMessage?.id ?? null);
+        setRevealId(data.aiMessage?.id ?? null); // set before the messages so the reply starts hidden
       }
+      if (targetId !== null) queryClient.setQueryData(conversationMessagesKey(targetId), fresh);
     } catch (error) {
       if ((error as Error)?.name === "AbortError") {
         toast({ title: "Stopped", description: "VOID CHAT stopped answering on this screen." });

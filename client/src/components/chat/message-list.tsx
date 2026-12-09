@@ -146,26 +146,30 @@ function AssistantBubble({
 
   // The server sends the whole reply at once, so we "type it out" quickly on screen.
   useEffect(() => {
-    if (!reveal || prefersReducedMotion()) {
+    if (!reveal) {
       setShown(content.length);
+      return;
+    }
+    if (prefersReducedMotion()) {
+      setShown(content.length);
+      onRevealDone?.();
       return;
     }
     // Finish in about 1.5–3 seconds no matter how long the reply is.
     const step = Math.max(3, Math.ceil(content.length / 120));
+    let n = 0;
+    setShown(0);
     const id = window.setInterval(() => {
-      setShown((n) => {
-        const next = Math.min(content.length, n + step);
-        if (next >= content.length) window.clearInterval(id);
-        return next;
-      });
+      n = Math.min(content.length, n + step);
+      setShown(n);
+      onGrow?.();
+      if (n >= content.length) {
+        window.clearInterval(id);
+        onRevealDone?.();
+      }
     }, 22);
     return () => window.clearInterval(id);
   }, [reveal, content]);
-
-  useEffect(() => {
-    if (reveal) onGrow?.();
-    if (reveal && shown >= content.length) onRevealDone?.();
-  }, [shown]);
 
   const copy = async () => {
     try {
