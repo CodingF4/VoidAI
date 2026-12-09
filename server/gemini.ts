@@ -106,6 +106,7 @@ export async function generateResponse(messages: ChatMessage[]): Promise<string>
   } catch (error: any) {
     if (error instanceof AIServiceError) throw error;
     console.error("Gemini API error:", error);
+    // Let the route report a real error instead of saving a fake "assistant" message.
     throw new AIServiceError();
   }
 }
