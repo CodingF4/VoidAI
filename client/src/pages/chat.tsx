@@ -126,7 +126,11 @@ export default function Chat() {
       const fresh =
         targetId !== null ? await (await apiRequest("GET", `/api/conversations/${targetId}/messages`)).json() : null;
       // Only jump to the chat (and type out the reply) if the person is still looking at the one they sent from.
-      if (activeIdRef.current === conversationId && targetId !== null) {
+      // (The first message of a brand-new guest can create the chat on the server, so the open chat
+      // may already have switched from "none" to that new chat while we were waiting.)
+      const stillViewing =
+        activeIdRef.current === conversationId || (conversationId === null && activeIdRef.current === targetId);
+      if (stillViewing && targetId !== null) {
         setActiveId(targetId);
         setRevealId(data.aiMessage?.id ?? null); // set before the messages so the reply starts hidden
       }
