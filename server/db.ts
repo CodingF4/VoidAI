@@ -42,24 +42,35 @@ export function ensureSchema(): Promise<void> {
     schemaReady = (async () => {
       const client = await getPool().connect();
       try {
-        await client.query("SELECT pg_advisory_lock(727274)");
-        try {
-          for (const migration of MIGRATIONS) {
-            for (const statement of migration.sql.split("--> statement-breakpoint")) {
-              const sql = statement.trim();
-              if (!sql) continue;
-              try {
-                await client.query(sql);
-              } catch (error: any) {
-                if (!ALREADY_EXISTS.has(error?.code)) throw error;
-              }
+        // Transaction-level lock: safe with Neon's pooled (PgBouncer, transaction mode) URL,
+        // where session-level advisory locks can get stuck across pooled connections.
+        await client.query("BEGIN");
+        await client.query("SELECT pg_advisory_xact_lock(727274)");
+        for (const migration of MIGRATIONS) {
+          for (const statement of migration.sql.split("--> statement-breakpoint")) {
+            const sql = statement.trim();
+            if (!sql) continue;
+            // Savepoint so an "already exists" error doesn't abort the whole transaction.
+            await client.query("SAVEPOINT stmt");
+            try {
+              await client.query(sql);
+              await client.query("RELEASE SAVEPOINT stmt");
+            } catch (error: any) {
+              await client.query("ROLLBACK TO SAVEPOINT stmt");
+              if (!ALREADY_EXISTS.has(error?.code)) throw error;
             }
           }
-          // Housekeeping: drop expired login sessions.
-          await client.query('DELETE FROM "session" WHERE "expire" < NOW()');
-        } finally {
-          await client.query("SELECT pg_advisory_unlock(727274)");
         }
+        await client.query("COMMIT");
+      } catch (error) {
+        await client.query("ROLLBACK").catch(() => {});
+        throw error;
+      }
+      // Housekeeping: drop expired login sessions (best effort).
+      try {
+        await client.query('DELETE FROM "session" WHERE "expire" < NOW()');
+      } catch (error: any) {
+        console.error("Could not clean up expired sessions:", error?.message);
       } finally {
         client.release();
       }
