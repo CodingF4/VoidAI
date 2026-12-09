@@ -1,0 +1,214 @@
+import { and, asc, desc, eq } from "drizzle-orm";
+import session from "express-session";
+import connectPgSimple from "connect-pg-simple";
+import {
+  conversations,
+  messages,
+  preferences,
+  users,
+  DEFAULT_CONVERSATION_TITLE,
+  type Conversation,
+  type InsertMessage,
+  type InsertPreference,
+  type InsertUser,
+  type Message,
+  type Preference,
+  type User,
+} from "@shared/schema";
+import { getDb, getPool } from "./db";
+import { titleFromMessage } from "./conversation-utils";
+import type { IStorage } from "./storage";
+
+const PgSessionStore = connectPgSimple(session);
+
+/** IStorage backed by Postgres (Neon). Same behavior as MemStorage, but shared by every instance. */
+export class DbStorage implements IStorage {
+  private db = getDb();
+  sessionStore: session.Store;
+
+  constructor() {
+    this.sessionStore = new PgSessionStore({
+      pool: getPool(),
+      tableName: "session",
+      // The table comes from our migrations (see ensureSchema in db.ts).
+      createTableIfMissing: false,
+      // No background timer in serverless: expired sessions are cleaned up on startup (see ensureSchema).
+      pruneSessionInterval: false,
+    });
+  }
+
+  async getUser(id: number): Promise<User | undefined> {
+    const [user] = await this.db.select().from(users).where(eq(users.id, id));
+    return user;
+  }
+
+  async getUserByUsername(username: string): Promise<User | undefined> {
+    const [user] = await this.db.select().from(users).where(eq(users.username, username));
+    return user;
+  }
+
+  async getUserByEmail(email: string): Promise<User | undefined> {
+    const [user] = await this.db.select().from(users).where(eq(users.email, email));
+    return user;
+  }
+
+  async createUser(insertUser: InsertUser & { isAdmin?: boolean }): Promise<User> {
+    const [user] = await this.db
+      .insert(users)
+      .values({
+        username: insertUser.username,
+        email: insertUser.email || null,
+        password: insertUser.password,
+        isGuest: insertUser.isGuest !== undefined ? insertUser.isGuest : true,
+        isAdmin: insertUser.isAdmin === true,
+        createdAt: new Date(), // explicit, so it never depends on the database server's time zone
+      })
+      .returning();
+    return user;
+  }
+
+  async updateUser(id: number, updates: Partial<User>): Promise<User> {
+    const { id: _id, ...changes } = updates;
+    const [user] = await this.db.update(users).set(changes).where(eq(users.id, id)).returning();
+    if (!user) throw new Error("User not found");
+    return user;
+  }
+
+  async getMessages(userId: number): Promise<Message[]> {
+    return this.db
+      .select()
+      .from(messages)
+      .where(eq(messages.userId, userId))
+      .orderBy(asc(messages.timestamp), asc(messages.id));
+  }
+
+  async createMessage(insertMessage: InsertMessage): Promise<Message> {
+    const userId = insertMessage.userId || 1;
+    // Messages without a conversationId go to the user's default conversation.
+    const conversationId = insertMessage.conversationId ?? (await this.getDefaultConversation(userId)).id;
+    return this.db.transaction(async (tx) => {
+      const [conversation] = await tx
+        .select()
+        .from(conversations)
+        .where(and(eq(conversations.id, conversationId), eq(conversations.userId, userId)))
+        .for("update");
+      if (!conversation) throw new Error("Conversation not found");
+
+      const now = new Date();
+      const [message] = await tx
+        .insert(messages)
+        .values({
+          content: insertMessage.content,
+          role: insertMessage.role,
+          userId,
+          conversationId,
+          timestamp: now,
+        })
+        .returning();
+
+      // Bump the chat to the top of the list, and name it after the first user message.
+      let title = conversation.title;
+      if (message.role === "user" && title === DEFAULT_CONVERSATION_TITLE) {
+        const earlier = await tx
+          .select({ id: messages.id })
+          .from(messages)
+          .where(and(eq(messages.conversationId, conversationId), eq(messages.role, "user")))
+          .limit(2);
+        if (earlier.length === 1) title = titleFromMessage(message.content);
+      }
+      await tx.update(conversations).set({ title, updatedAt: now }).where(eq(conversations.id, conversationId));
+      return message;
+    });
+  }
+
+  async clearMessages(userId: number): Promise<void> {
+    await this.db.delete(messages).where(eq(messages.userId, userId));
+  }
+
+  async getConversations(userId: number): Promise<Conversation[]> {
+    return this.db
+      .select()
+      .from(conversations)
+      .where(eq(conversations.userId, userId))
+      .orderBy(desc(conversations.updatedAt), desc(conversations.id));
+  }
+
+  async getConversation(userId: number, id: number): Promise<Conversation | undefined> {
+    // Someone else's chat looks exactly like a chat that doesn't exist.
+    const [conversation] = await this.db
+      .select()
+      .from(conversations)
+      .where(and(eq(conversations.id, id), eq(conversations.userId, userId)));
+    return conversation;
+  }
+
+  async createConversation(userId: number, title?: string): Promise<Conversation> {
+    const now = new Date();
+    const [conversation] = await this.db
+      .insert(conversations)
+      .values({ userId, title: title?.trim() || DEFAULT_CONVERSATION_TITLE, createdAt: now, updatedAt: now })
+      .returning();
+    return conversation;
+  }
+
+  async renameConversation(userId: number, id: number, title: string): Promise<Conversation | undefined> {
+    const [conversation] = await this.db
+      .update(conversations)
+      .set({ title, updatedAt: new Date() })
+      .where(and(eq(conversations.id, id), eq(conversations.userId, userId)))
+      .returning();
+    return conversation;
+  }
+
+  async deleteConversation(userId: number, id: number): Promise<boolean> {
+    return this.db.transaction(async (tx) => {
+      const [conversation] = await tx
+        .select({ id: conversations.id })
+        .from(conversations)
+        .where(and(eq(conversations.id, id), eq(conversations.userId, userId)));
+      if (!conversation) return false;
+      await tx.delete(messages).where(eq(messages.conversationId, id));
+      await tx.delete(conversations).where(eq(conversations.id, id));
+      return true;
+    });
+  }
+
+  async getConversationMessages(userId: number, conversationId: number): Promise<Message[]> {
+    return this.db
+      .select()
+      .from(messages)
+      .where(and(eq(messages.userId, userId), eq(messages.conversationId, conversationId)))
+      .orderBy(asc(messages.timestamp), asc(messages.id));
+  }
+
+  async clearConversationMessages(userId: number, conversationId: number): Promise<void> {
+    await this.db
+      .delete(messages)
+      .where(and(eq(messages.userId, userId), eq(messages.conversationId, conversationId)));
+  }
+
+  async getDefaultConversation(userId: number): Promise<Conversation> {
+    const existing = (await this.getConversations(userId))[0];
+    return existing ?? (await this.createConversation(userId));
+  }
+
+  async getUserPreferences(userId: number): Promise<Preference> {
+    const [existing] = await this.db.select().from(preferences).where(eq(preferences.userId, userId));
+    if (existing) return existing;
+    // Create default preferences for new users (two requests at once can't create two rows).
+    await this.db.insert(preferences).values({ userId, createdAt: new Date(), updatedAt: new Date() }).onConflictDoNothing({ target: preferences.userId });
+    const [created] = await this.db.select().from(preferences).where(eq(preferences.userId, userId));
+    return created;
+  }
+
+  async updateUserPreferences(userId: number, newPrefs: InsertPreference): Promise<Preference> {
+    await this.getUserPreferences(userId);
+    const { userId: _userId, ...changes } = newPrefs;
+    const [updated] = await this.db
+      .update(preferences)
+      .set({ ...changes, updatedAt: new Date() })
+      .where(eq(preferences.userId, userId))
+      .returning();
+    return updated;
+  }
+}

@@ -3,6 +3,7 @@ import { registerRoutes } from "./routes";
 import { setupVite, serveStatic, log } from "./vite";
 import session from "express-session";
 import { storage } from "./storage";
+import { hasDatabase, ensureSchema } from "./db";
 import { AIServiceError } from "./gemini";
 
 // Vercel does not always set NODE_ENV for functions, so treat Vercel as production
@@ -70,6 +71,14 @@ const port = Number(process.env.PORT) || 5000;
 
 async function initialize() {
   log("Starting server initialization...");
+
+  if (hasDatabase) {
+    log("Connecting to the database and checking tables...");
+    await ensureSchema();
+    log("Database ready.");
+  } else {
+    log("DATABASE_URL is not set: using in-memory storage (data is lost on restart).");
+  }
 
   log("Registering routes...");
   const server = await registerRoutes(app);
