@@ -127,50 +127,9 @@ export default function Chat() {
         // Get the response as JSON
         const responseData = await response.json();
         
-        // Apply additional heavy-duty text processing before displaying
-        let aiContent = responseData.aiMessage?.content || "";
-        
-        // Apply more aggressive text processing for spacing issues
-        const cleanedContent = aiContent
-          // First, fix common full words that often get split
-          .replace(/imag\s+in\s+e/gi, 'imagine')
-          .replace(/con\s+nect\s+in\s+g/gi, 'connecting')
-          .replace(/c\s+on\s+nect/gi, 'connect')
-          .replace(/writ\s+in\s+g/gi, 'writing')
-          .replace(/speak\s+in\s+g/gi, 'speaking')
-          .replace(/mast\s+er/gi, 'master')
-          .replace(/s\s+to\s+ry/gi, 'story')
-          .replace(/s\s+to\s+ries/gi, 'stories')
-          .replace(/amaz\s+in\s+g/gi, 'amazing')
-          .replace(/toge\s+the\s+r/gi, 'together')
-          .replace(/any\s+on\s+e/gi, 'anyone')
-          .replace(/any\s+where/gi, 'anywhere')
-          .replace(/solv\s+in\s+g/gi, 'solving')
-          .replace(/be\s+in\s+g/gi, 'being')
-          .replace(/cre\s+at\s+ive/gi, 'creative')
-          .replace(/help\s+in\s+g/gi, 'helping')
-          .replace(/o\s+the\s+rs/gi, 'others')
-          .replace(/f\s+in\s+d/gi, 'find')
-          .replace(/passi\s+on\s+s/gi, 'passions')
-          .replace(/d\s+if\s+ferent/gi, 'different')
-          .replace(/flu\s+ent\s+ly/gi, 'fluently')
-          .replace(/with\s+out/gi, 'without')
-          // Then try more generic patterns
-          // Remove spaces between letters when it's likely a single word
-          .replace(/(\w)\s+(\w)\s+(\w)/g, '$1$2$3')
-          // Fix broken words with spaces inserted inside them
-          .replace(/(?<=\w)\s(?=to|ry|in|or|es|at|er|gh|ng|on|th|it|en|ic)\b/g, '')
-          // Fix camelCase
-          .replace(/([a-z])([A-Z])/g, '$1 $2')
-          // Fix compound words with prepositions
-          .replace(/(\w+)(from|to|in|at|by|of|on|for|with|the|and|or|if|is|was|about|through|during|between|among|within|without|because|while|when|where|what|how|why|who|that|this|these|those)(\w+)/gi, '$1 $2 $3')
-          // Fix spacing punctuation
-          .replace(/([.!?])(?=\S)/g, '$1 ')
-          .replace(/,(?=\S)/g, ', ')
-          .replace(/([;:])(?=\S)/g, '$1 ')
-          // Fix multiple spaces
-          .replace(/\s{2,}/g, ' ')
-          .trim();
+        // Show the reply exactly as the server sent it. Do NOT rewrite the text here:
+        // old regex "spacing fixes" were what glued words together.
+        const cleanedContent: string = responseData.aiMessage?.content || "";
 
         // Update the typing indicator with the final response
         queryClient.setQueryData(["/api/messages"], (old: Message[] = []) => {

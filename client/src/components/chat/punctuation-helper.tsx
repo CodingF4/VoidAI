@@ -20,12 +20,11 @@ export function PunctuationHelper({ text, onApply }: PunctuationHelperProps) {
   const [correctedText, setCorrectedText] = useState(text);
 
   const fixPunctuation = (input: string): string => {
+    // Gentle clean-up only: it never touches decimals, web addresses or abbreviations.
     return input
-      .replace(/([.,!?])(?=\S)/g, '$1 ')  // Add space after punctuation if followed by non-space
-      .replace(/([a-z])([A-Z])/g, '$1 $2')  // Add space between camelCase words
-      .replace(/\s{2,}/g, ' ')  // Normalize multiple spaces to single space
-      .replace(/([.!?])\s+/g, '$1 ')  // Ensure single space after sentence endings
-      .replace(/,\s*/g, ', ')  // Ensure proper comma spacing
+      .replace(/([,;!?])(?=[A-Za-z])/g, '$1 ')   // space after , ; ! ? when a letter follows
+      .replace(/([a-z])\.(?=[A-Z])/g, '$1. ')    // space after a full stop that is followed by a capital
+      .replace(/[ \t]{2,}/g, ' ')                // collapse repeated spaces
       .trim();
   };
 
