@@ -4,6 +4,7 @@ import { storage } from "./storage";
 import { insertMessageSchema, insertPreferenceSchema, guestToFullAccountSchema, createConversationSchema, renameConversationSchema, conversationIdSchema, type Conversation } from "@shared/schema";
 import { AIServiceError, generateResponse, generateSummary, generateSuggestions, analyzeTopicConnections, processFileWithAI } from "./gemini";
 import { setupAuth } from "./auth";
+import { hasDatabase, ensureSchema } from "./db";
 import multer from "multer";
 import path from "path";
 import express from "express";
@@ -61,6 +62,21 @@ const upload = multer({
 });
 
 export async function registerRoutes(app: Express): Promise<Server> {
+  // Make sure the database tables exist before handling API or upload requests. A failure here is not
+  // remembered (see ensureSchema), so the next request tries again. Static pages are not affected.
+  if (hasDatabase) {
+    app.use(["/api", "/uploads"], async (_req, res, next) => {
+      try {
+        await ensureSchema();
+        next();
+      } catch (error: any) {
+        console.error("Database unavailable:", error?.message);
+        res.setHeader("Retry-After", "2");
+        res.status(503).json({ message: "The database is waking up. Please try again in a moment." });
+      }
+    });
+  }
+
   // Set up authentication routes first
   setupAuth(app);
 

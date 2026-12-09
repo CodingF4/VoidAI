@@ -15,7 +15,7 @@ import {
   type Preference,
   type User,
 } from "@shared/schema";
-import { getDb, getPool } from "./db";
+import { getDb, getPool, isTransientDbError } from "./db";
 import { titleFromMessage } from "./conversation-utils";
 import type { IStorage } from "./storage";
 
@@ -35,6 +35,7 @@ export class DbStorage implements IStorage {
       // No background timer in serverless: expired sessions are cleaned up on startup (see ensureSchema).
       pruneSessionInterval: false,
     });
+    makeSessionStoreResilient(this.sessionStore);
   }
 
   async getUser(id: number): Promise<User | undefined> {
@@ -210,5 +211,39 @@ export class DbStorage implements IStorage {
       .where(eq(preferences.userId, userId))
       .returning();
     return updated;
+  }
+}
+
+/**
+ * Retries session-store reads/writes a few times when the failure looks transient (database waking up,
+ * dropped connection). The pool itself also retries opening connections, so this is a second layer.
+ * A failure that survives the retries is passed on (the request fails) rather than silently treated
+ * as "logged out", which could log people out by mistake.
+ */
+function makeSessionStoreResilient(store: session.Store) {
+  const delays = [300, 900, 2000];
+  const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+  for (const method of ["get", "set", "destroy", "touch"] as const) {
+    const original = (store as any)[method];
+    if (typeof original !== "function") continue;
+    (store as any)[method] = function (this: unknown, ...args: any[]) {
+      const callback = typeof args[args.length - 1] === "function" ? args.pop() : undefined;
+      const attempt = async (n: number): Promise<void> => {
+        try {
+          const result = await new Promise((resolve, reject) => {
+            original.call(this, ...args, (err: unknown, value: unknown) => (err ? reject(err) : resolve(value)));
+          });
+          callback?.(null, result);
+        } catch (error) {
+          if (n < delays.length && isTransientDbError(error)) {
+            await sleep(delays[n]);
+            return attempt(n + 1);
+          }
+          console.error(`Session store ${method} failed:`, (error as Error)?.message);
+          callback?.(error);
+        }
+      };
+      void attempt(0);
+    };
   }
 }
