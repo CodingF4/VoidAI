@@ -1,4 +1,4 @@
-import { messages, type Message, type InsertMessage, users, type User, type InsertUser, type Preference, type InsertPreference } from "@shared/schema";
+import { DEFAULT_CONVERSATION_TITLE, type Conversation, type Message, type InsertMessage, type User, type InsertUser, type Preference, type InsertPreference } from "@shared/schema";
 import session from "express-session";
 import createMemoryStore from "memorystore";
 
@@ -13,13 +13,34 @@ export interface IStorage {
   getMessages(userId: number): Promise<Message[]>;
   createMessage(message: InsertMessage): Promise<Message>;
   clearMessages(userId: number): Promise<void>;
+  // Conversations (saved chats). Every method is scoped to the owning user.
+  getConversations(userId: number): Promise<Conversation[]>;
+  getConversation(userId: number, id: number): Promise<Conversation | undefined>;
+  createConversation(userId: number, title?: string): Promise<Conversation>;
+  renameConversation(userId: number, id: number, title: string): Promise<Conversation | undefined>;
+  deleteConversation(userId: number, id: number): Promise<boolean>;
+  getConversationMessages(userId: number, conversationId: number): Promise<Message[]>;
+  clearConversationMessages(userId: number, conversationId: number): Promise<void>;
+  /** The chat that old clients (no conversationId) use: the most recently updated one, created on demand. */
+  getDefaultConversation(userId: number): Promise<Conversation>;
   getUserPreferences(userId: number): Promise<Preference>;
   updateUserPreferences(userId: number, preferences: InsertPreference): Promise<Preference>;
   sessionStore: session.Store;
 }
 
+/** Chat title from the first user message: whitespace tidied, cut at ~40 characters. */
+export function titleFromMessage(content: string): string {
+  const text = content.replace(/\s+/g, " ").trim();
+  if (!text) return DEFAULT_CONVERSATION_TITLE;
+  if (text.length <= 40) return text;
+  const cut = text.slice(0, 40);
+  const lastSpace = cut.lastIndexOf(" ");
+  return `${(lastSpace > 20 ? cut.slice(0, lastSpace) : cut).replace(/[\s.,;:!?-]+$/, "")}…`;
+}
+
 export class MemStorage implements IStorage {
   private messages: Map<number, Message>;
+  private conversations: Map<number, Conversation>;
   private users: Map<number, User>;
   private preferences: Map<number, Preference>;
   currentId: number;
@@ -27,6 +48,7 @@ export class MemStorage implements IStorage {
 
   constructor() {
     this.messages = new Map();
+    this.conversations = new Map();
     this.users = new Map();
     this.preferences = new Map();
     this.currentId = 1;
@@ -90,13 +112,37 @@ export class MemStorage implements IStorage {
 
   async createMessage(insertMessage: InsertMessage): Promise<Message> {
     const id = this.currentId++;
+    const userId = insertMessage.userId || 1; // Use provided userId or default to 1
+    // Messages without a conversationId go to the user's default conversation.
+    let conversationId = insertMessage.conversationId ?? undefined;
+    if (conversationId === undefined) {
+      conversationId = (await this.getDefaultConversation(userId)).id;
+    } else if (!(await this.getConversation(userId, conversationId))) {
+      throw new Error("Conversation not found");
+    }
     const message: Message = {
       ...insertMessage,
       id,
       timestamp: new Date(),
-      userId: insertMessage.userId || 1 // Use provided userId or default to 1
+      userId,
+      conversationId,
     };
     this.messages.set(id, message);
+    // Bump the chat so it sorts to the top of the list, and name it after the first user message.
+    const conversation = this.conversations.get(conversationId)!;
+    const isFirstUserMessage =
+      message.role === "user" &&
+      !Array.from(this.messages.values()).some(
+        (m) => m.conversationId === conversationId && m.role === "user" && m.id !== id,
+      );
+    this.conversations.set(conversationId, {
+      ...conversation,
+      title:
+        isFirstUserMessage && conversation.title === DEFAULT_CONVERSATION_TITLE
+          ? titleFromMessage(message.content)
+          : conversation.title,
+      updatedAt: new Date(),
+    });
     return message;
   }
 
@@ -108,6 +154,66 @@ export class MemStorage implements IStorage {
         this.messages.delete(id);
       }
     }
+  }
+
+  async getConversations(userId: number): Promise<Conversation[]> {
+    // Newest activity first (ids break ties: later chats first).
+    return Array.from(this.conversations.values())
+      .filter((c) => c.userId === userId)
+      .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime() || b.id - a.id);
+  }
+
+  async getConversation(userId: number, id: number): Promise<Conversation | undefined> {
+    const conversation = this.conversations.get(id);
+    // Someone else's chat looks exactly like a chat that doesn't exist.
+    return conversation && conversation.userId === userId ? conversation : undefined;
+  }
+
+  async createConversation(userId: number, title?: string): Promise<Conversation> {
+    const now = new Date();
+    const conversation: Conversation = {
+      id: this.currentId++,
+      userId,
+      title: title?.trim() || DEFAULT_CONVERSATION_TITLE,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.conversations.set(conversation.id, conversation);
+    return conversation;
+  }
+
+  async renameConversation(userId: number, id: number, title: string): Promise<Conversation | undefined> {
+    const conversation = await this.getConversation(userId, id);
+    if (!conversation) return undefined;
+    const updated = { ...conversation, title, updatedAt: new Date() };
+    this.conversations.set(id, updated);
+    return updated;
+  }
+
+  async deleteConversation(userId: number, id: number): Promise<boolean> {
+    if (!(await this.getConversation(userId, id))) return false;
+    await this.clearConversationMessages(userId, id);
+    this.conversations.delete(id);
+    return true;
+  }
+
+  async getConversationMessages(userId: number, conversationId: number): Promise<Message[]> {
+    return Array.from(this.messages.values())
+      .filter((m) => m.userId === userId && m.conversationId === conversationId)
+      .sort((a, b) => a.timestamp.getTime() - b.timestamp.getTime() || a.id - b.id);
+  }
+
+  async clearConversationMessages(userId: number, conversationId: number): Promise<void> {
+    for (const [id, message] of Array.from(this.messages.entries())) {
+      if (message.userId === userId && message.conversationId === conversationId) {
+        this.messages.delete(id);
+      }
+    }
+  }
+
+  async getDefaultConversation(userId: number): Promise<Conversation> {
+    const existing = (await this.getConversations(userId))[0];
+    return existing ?? (await this.createConversation(userId));
   }
 
   async getUserPreferences(userId: number): Promise<Preference> {

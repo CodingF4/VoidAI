@@ -1,7 +1,7 @@
 import type { Express, Request, Response, NextFunction } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
-import { insertMessageSchema, insertPreferenceSchema, guestToFullAccountSchema } from "@shared/schema";
+import { insertMessageSchema, insertPreferenceSchema, guestToFullAccountSchema, createConversationSchema, renameConversationSchema, conversationIdSchema, type Conversation } from "@shared/schema";
 import { AIServiceError, generateResponse, generateSummary, generateSuggestions, analyzeTopicConnections, processFileWithAI } from "./gemini";
 import { setupAuth } from "./auth";
 import multer from "multer";
@@ -118,12 +118,114 @@ export async function registerRoutes(app: Express): Promise<Server> {
     next();
   };
 
+  // ---- Conversations (saved chats) ----
+  const MAX_CONVERSATIONS_PER_USER = 200;
+
+  /** Reads a conversation id from text/number. Returns null when it isn't a positive whole number. */
+  const parseConversationId = (value: unknown): number | null => {
+    const parsed = conversationIdSchema.safeParse(value);
+    return parsed.success ? parsed.data : null;
+  };
+
+  const validationMessage = (error: any) =>
+    error?.issues?.map((i: any) => i.message).join(". ") || "Invalid request.";
+
+  /** Finds one of the signed-in user's chats, or sends the 400/404 reply and returns null. */
+  async function ownedConversation(req: Request, res: Response, rawId: unknown): Promise<Conversation | null> {
+    const id = parseConversationId(rawId);
+    if (id === null) {
+      res.status(400).json({ message: "Invalid conversation id." });
+      return null;
+    }
+    // Other people's chats look exactly like missing ones.
+    const conversation = await storage.getConversation(req.user!.id, id);
+    if (!conversation) {
+      res.status(404).json({ message: "Conversation not found." });
+      return null;
+    }
+    return conversation;
+  }
+
+  app.get("/api/conversations", requireAuth, async (req, res) => {
+    try {
+      res.json(await storage.getConversations(req.user!.id));
+    } catch (error) {
+      console.error("Error listing conversations:", error);
+      res.status(500).json({ message: "Failed to fetch conversations" });
+    }
+  });
+
+  app.post("/api/conversations", requireAuth, async (req, res) => {
+    try {
+      const { title } = createConversationSchema.parse(req.body ?? {});
+      const existing = await storage.getConversations(req.user!.id);
+      if (existing.length >= MAX_CONVERSATIONS_PER_USER) {
+        return res.status(400).json({ message: `You can keep up to ${MAX_CONVERSATIONS_PER_USER} chats. Please delete some old ones first.` });
+      }
+      res.status(201).json(await storage.createConversation(req.user!.id, title));
+    } catch (error: any) {
+      if (error?.issues?.length) return res.status(400).json({ message: validationMessage(error) });
+      console.error("Error creating conversation:", error);
+      res.status(500).json({ message: "Failed to create conversation" });
+    }
+  });
+
+  app.patch("/api/conversations/:id", requireAuth, async (req, res) => {
+    try {
+      const conversation = await ownedConversation(req, res, req.params.id);
+      if (!conversation) return;
+      const { title } = renameConversationSchema.parse(req.body ?? {});
+      const updated = await storage.renameConversation(req.user!.id, conversation.id, title);
+      if (!updated) return res.status(404).json({ message: "Conversation not found." });
+      res.json(updated);
+    } catch (error: any) {
+      if (error?.issues?.length) return res.status(400).json({ message: validationMessage(error) });
+      console.error("Error renaming conversation:", error);
+      res.status(500).json({ message: "Failed to rename conversation" });
+    }
+  });
+
+  app.delete("/api/conversations/:id", requireAuth, async (req, res) => {
+    try {
+      const conversation = await ownedConversation(req, res, req.params.id);
+      if (!conversation) return;
+      await storage.deleteConversation(req.user!.id, conversation.id);
+      res.status(204).end();
+    } catch (error) {
+      console.error("Error deleting conversation:", error);
+      res.status(500).json({ message: "Failed to delete conversation" });
+    }
+  });
+
+  app.get("/api/conversations/:id/messages", requireAuth, async (req, res) => {
+    try {
+      const conversation = await ownedConversation(req, res, req.params.id);
+      if (!conversation) return;
+      res.json(await storage.getConversationMessages(req.user!.id, conversation.id));
+    } catch (error) {
+      console.error("Error fetching conversation messages:", error);
+      res.status(500).json({ message: "Failed to fetch messages" });
+    }
+  });
+
+  /** Messages for ?conversationId=, or the default conversation when it's missing. Replies with an error and returns null if not allowed. */
+  async function messagesForRequest(req: Request, res: Response) {
+    if (req.query.conversationId === undefined) {
+      const conversation = (await storage.getConversations(req.user!.id))[0];
+      return conversation ? storage.getConversationMessages(req.user!.id, conversation.id) : [];
+    }
+    const conversation = await ownedConversation(req, res, req.query.conversationId);
+    return conversation ? storage.getConversationMessages(req.user!.id, conversation.id) : null;
+  }
+
   // Message endpoints
+  // Old clients (no conversationId) read and write the user's default conversation:
+  // their most recently active chat (created on demand).
   app.get("/api/messages", requireAuth, async (req, res) => {
     try {
-      // Get messages only for the current user
-      const messages = await storage.getMessages(req.user!.id);
-      res.json(messages);
+      // Reading never creates a chat: no chats yet means no messages yet.
+      const conversation = (await storage.getConversations(req.user!.id))[0];
+      res.json(conversation ? await storage.getConversationMessages(req.user!.id, conversation.id) : []);
     } catch (error) {
       console.error("Error fetching messages:", error);
       res.status(500).json({ message: "Failed to fetch messages" });
@@ -133,10 +235,20 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.post("/api/messages", requireAuth, chatLimiter, async (req, res) => {
     try {
       // Only "user" messages can be posted by the browser; assistant replies are written by the server.
+      // Optional: which chat to send into. Without it, the user's default conversation is used.
+      let conversationId: number;
+      if (req.body?.conversationId === undefined || req.body?.conversationId === null) {
+        conversationId = (await storage.getDefaultConversation(req.user!.id)).id;
+      } else {
+        const owned = await ownedConversation(req, res, req.body.conversationId);
+        if (!owned) return;
+        conversationId = owned.id;
+      }
       const data = insertMessageSchema.parse({
         content: req.body?.content,
         role: "user",
-        userId: req.user!.id // Add user ID to the message
+        userId: req.user!.id, // Add user ID to the message
+        conversationId,
       });
       if (data.content.trim().length === 0 || data.content.length > 8000) {
         return res.status(400).json({ message: "Messages must be between 1 and 8000 characters." });
@@ -144,7 +256,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       if (req.body.getResponse) {
         await storage.createMessage(data);
-        const history = await storage.getMessages(req.user!.id); // Get user-specific history
+        const history = await storage.getConversationMessages(req.user!.id, conversationId); // this chat only
         const recentMessages = history.slice(-10);
 
         // Handle file attachments
@@ -214,12 +326,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
         const assistantMessage = await storage.createMessage({
           content: cleanedResponse,
           role: "assistant",
-          userId: req.user!.id // Add userId to assistant message
+          userId: req.user!.id, // Add userId to assistant message
+          conversationId,
         });
 
         // Send JSON response regardless of the Accept header
         // We're handling the streaming in the client now
-        res.json({ aiMessage: assistantMessage });
+        // `conversation` is the updated chat (its title is set from the first message).
+        const conversation = await storage.getConversation(req.user!.id, conversationId);
+        res.json({ aiMessage: assistantMessage, conversation });
       } else {
         const message = await storage.createMessage(data);
         res.json(message);
@@ -422,7 +537,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.get("/api/summary", requireAuth, aiLimiter, async (req, res) => {
     try {
-      const messages = await storage.getMessages(req.user!.id); //filter by user ID
+      const messages = await messagesForRequest(req, res); // this user's chat only
+      if (!messages) return;
       const formattedMessages = messages.map(m => ({
         role: m.role,
         content: m.content
@@ -443,7 +559,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.get("/api/topic-connections", requireAuth, aiLimiter, async (req, res) => {
     try {
-      const messages = await storage.getMessages(req.user!.id); //filter by user ID
+      const messages = await messagesForRequest(req, res); // this user's chat only
+      if (!messages) return;
       const formattedMessages = messages.map(m => ({
         role: m.role,
         content: m.content
@@ -459,8 +576,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.delete("/api/messages", requireAuth, async (req, res) => {
     try {
-      // Clear only the current user's messages
-      await storage.clearMessages(req.user!.id);
+      // Clear the messages of the default conversation (or ?conversationId=). The chat itself stays.
+      const conversation = req.query.conversationId === undefined
+        ? (await storage.getConversations(req.user!.id))[0]
+        : await ownedConversation(req, res, req.query.conversationId);
+      if (req.query.conversationId !== undefined && !conversation) return;
+      if (conversation) await storage.clearConversationMessages(req.user!.id, conversation.id);
       res.sendStatus(200);
     } catch (error) {
       console.error("Error clearing messages:", error);
