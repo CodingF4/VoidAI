@@ -13,11 +13,9 @@ import { EmailCollectionModal } from "@/components/email-collection-modal";
 import { UpgradeRecommendation } from "@/components/upgrade-recommendation";
 import { SubscriptionWizard } from "@/components/subscription-wizard";
 
-if (!import.meta.env.VITE_STRIPE_PUBLIC_KEY) {
-  throw new Error('Missing required Stripe key: VITE_STRIPE_PUBLIC_KEY');
-}
-
-const stripePromise = loadStripe(import.meta.env.VITE_STRIPE_PUBLIC_KEY);
+// Stripe is optional: without a publishable key the app still loads and paid checkout stays disabled
+const stripePublishableKey = import.meta.env.VITE_STRIPE_PUBLIC_KEY as string | undefined;
+const stripePromise = stripePublishableKey ? loadStripe(stripePublishableKey) : Promise.resolve(null);
 
 export default function SubscriptionPage() {
   const { user } = useAuth();
