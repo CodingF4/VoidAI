@@ -152,7 +152,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   });
 
   const adminRegisterMutation = useMutation({
-    mutationFn: async (data: AdminRegistration) => {
+    mutationFn: async (data: z.infer<typeof adminRegistrationSchema>) => {
       const validated = adminRegistrationSchema.parse(data);
       const res = await apiRequest("POST", "/api/admin/register", validated);
       if (!res.ok) {

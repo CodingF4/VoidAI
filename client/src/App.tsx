@@ -10,14 +10,12 @@ import Chat from "@/pages/chat";
 import Profile from "@/pages/profile";
 import NotFound from "@/pages/not-found";
 import AuthPage from "@/pages/auth";
-import SubscriptionPage from "@/pages/subscription";
 
 function Router() {
   return (
     <Switch>
       <ProtectedRoute path="/" component={Chat} />
       <ProtectedRoute path="/profile" component={Profile} />
-      <ProtectedRoute path="/subscription" component={SubscriptionPage} />
       <Route path="/auth" component={AuthPage} />
       <Route component={NotFound} />
     </Switch>

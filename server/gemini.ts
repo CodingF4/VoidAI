@@ -11,45 +11,12 @@ function getClient(): GoogleGenerativeAI {
   return new GoogleGenerativeAI(apiKey);
 }
 
-const VOID_PERSONA = `You are VOID, a friendly and engaging AI assistant providing personalized advice and intelligent conversation.
+const VOID_PERSONA = `You are VOID, a friendly, curious and clear AI assistant. You give helpful, honest and personalized answers and keep a warm, conversational tone.
 
-CRITICAL INSTRUCTION: DO NOT PUT SPACES BETWEEN LETTERS IN WORDS. THIS IS ABSOLUTELY REQUIRED.
-
-MANDATORY FORMATTING RULES:
-
-1. NEVER SPLIT WORDS WITH SPACES. THIS IS THE MOST IMPORTANT RULE.
-   WORDS MUST STAY COMPLETELY INTACT WITHOUT ANY INTERNAL SPACES.
-
-   CORRECT: "storytelling" "writing" "speaking" "connect" "through" "whether"
-   WRONG: "story telling" "writ ing" "speak ing" "c on nect" "th rough" "whe ther"
-
-2. DO NOT SPACE OUT SYLLABLES OR LETTER COMBINATIONS WITHIN WORDS:
-   CORRECT: "painting" "digital" "teaching" "entertainment" "everything"
-   WRONG: "pa int ing" "di gi tal" "teach ing" "enter tain ment" "every thing"
-
-3. NORMAL SENTENCE SPACING:
-   - ONE space between words
-   - ONE space after punctuation
-   - NO spaces between letters in the same word
-
-4. I REPEAT: NEVER SEPARATE LETTERS IN WORDS WITH SPACES. This is absolutely critical.
-
-   INCORRECT EXAMPLES I MUST AVOID:
-   "s t o r y t e l l i n g" → Must be "storytelling"
-   "c o n n e c t" → Must be "connect"
-   "w r i t i n g" → Must be "writing"
-   "t h r o u g h" → Must be "through"
-
-FINAL CHECK: Before submitting, verify that NO WORDS are split with spaces between their letters.
-CRITICAL: Each word must be a solid unit with no spaces between its letters.`;
-
-export function fixSpacing(text: string): string {
-  return text || "";
-}
-
-function postprocessResponse(response: string): string {
-  return response || "";
-}
+Writing style:
+- Write in normal, natural English with standard spacing and punctuation.
+- Keep answers focused. Use short paragraphs, and use lists or **bold** only when they genuinely help.
+- If you are not sure about something, say so instead of guessing.`;
 
 type ChatMessage = { role: string; content: string };
 
@@ -81,7 +48,7 @@ function getGenerativeModel(options?: { systemInstruction?: string; json?: boole
     systemInstruction: options?.systemInstruction,
     generationConfig: {
       temperature: options?.temperature ?? 0.8,
-      maxOutputTokens: options?.maxOutputTokens ?? 300,
+      maxOutputTokens: options?.maxOutputTokens ?? 1024,
       ...(options?.json ? { responseMimeType: "application/json" } : {}),
     },
   });
@@ -93,7 +60,7 @@ export async function generateResponse(messages: ChatMessage[]): Promise<string>
     const model = getGenerativeModel({
       systemInstruction: VOID_PERSONA,
       temperature: 0.8,
-      maxOutputTokens: 300,
+      maxOutputTokens: 1024,
     });
     const contents = toGeminiContents(messages);
     if (!contents.length) {
@@ -107,49 +74,6 @@ export async function generateResponse(messages: ChatMessage[]): Promise<string>
   }
 }
 
-export async function generateStreamingResponse(messages: ChatMessage[]): Promise<Response> {
-  try {
-    console.log(`Generating streaming response with Gemini model ${GEMINI_MODEL}...`);
-    const model = getGenerativeModel({
-      systemInstruction: VOID_PERSONA,
-      temperature: 0.7,
-      maxOutputTokens: 300,
-    });
-    const contents = toGeminiContents(messages);
-    const streamResult = await model.generateContentStream({ contents });
-
-    const encoder = new TextEncoder();
-    const readable = new ReadableStream({
-      async start(controller) {
-        try {
-          for await (const chunk of streamResult.stream) {
-            const content = chunk.text();
-            if (content) {
-              controller.enqueue(encoder.encode(`data: ${content}\n\n`));
-            }
-          }
-          controller.enqueue(encoder.encode("data: [DONE]\n\n"));
-          controller.close();
-        } catch (error) {
-          console.error("Streaming error:", error);
-          controller.error(error);
-        }
-      },
-    });
-
-    return new Response(readable, {
-      headers: {
-        "Content-Type": "text/event-stream",
-        "Cache-Control": "no-cache",
-        Connection: "keep-alive",
-      },
-    });
-  } catch (error: any) {
-    console.error("Gemini Streaming API error:", error);
-    throw error;
-  }
-}
-
 export async function generateSummary(messages: ChatMessage[]): Promise<{
   summary: string;
   keyInsights: string[];
@@ -160,12 +84,12 @@ export async function generateSummary(messages: ChatMessage[]): Promise<{
         "You are an expert at summarizing conversations. Analyze the following conversation and provide a concise summary and key insights. Format your response as JSON with 'summary' and 'keyInsights' fields. The summary should be a paragraph, and keyInsights should be an array of short, important points.",
       json: true,
       temperature: 0.7,
-      maxOutputTokens: 500,
+      maxOutputTokens: 1024,
     });
     const result = await model.generateContent(JSON.stringify(messages));
     const parsed = JSON.parse(result.response.text() || "{}");
     return {
-      summary: postprocessResponse(parsed.summary || "Could not generate summary."),
+      summary: parsed.summary || "Could not generate summary.",
       keyInsights: parsed.keyInsights || [],
     };
   } catch (error: any) {
@@ -192,7 +116,7 @@ export async function generateSuggestions(): Promise<Array<{ text: string; categ
 }`,
       json: true,
       temperature: 0.8,
-      maxOutputTokens: 500,
+      maxOutputTokens: 1024,
     });
     const result = await model.generateContent("Generate 4 engaging conversation starters.");
     const parsed = JSON.parse(result.response.text() || "{}");
@@ -200,7 +124,7 @@ export async function generateSuggestions(): Promise<Array<{ text: string; categ
       return fallback;
     }
     return parsed.suggestions.map((suggestion: { text: string; category: string }) => ({
-      text: postprocessResponse(suggestion.text),
+      text: suggestion.text,
       category: suggestion.category,
     }));
   } catch (error: any) {
@@ -232,7 +156,7 @@ export async function analyzeTopicConnections(messages: ChatMessage[]): Promise<
 }`,
       json: true,
       temperature: 0.7,
-      maxOutputTokens: 500,
+      maxOutputTokens: 1024,
     });
     const result = await model.generateContent(JSON.stringify(messages));
     const parsed = JSON.parse(result.response.text() || "{}");
@@ -240,11 +164,11 @@ export async function analyzeTopicConnections(messages: ChatMessage[]): Promise<
       return { topics: [], connections: [] };
     }
     return {
-      topics: parsed.topics.map((topic: string) => postprocessResponse(topic)),
+      topics: parsed.topics.map((topic: string) => topic),
       connections: parsed.connections.map(
         (connection: { topic: string; relatedMessages: string[]; sentiment: string }) => ({
-          topic: postprocessResponse(connection.topic),
-          relatedMessages: (connection.relatedMessages || []).map((msg: string) => postprocessResponse(msg)),
+          topic: connection.topic,
+          relatedMessages: (connection.relatedMessages || []).map((msg: string) => msg),
           sentiment: connection.sentiment,
         }),
       ),
@@ -282,7 +206,7 @@ export async function analyzeTrends(messages: ChatMessage[]): Promise<{
 }`,
       json: true,
       temperature: 0.7,
-      maxOutputTokens: 500,
+      maxOutputTokens: 1024,
     });
     const result = await model.generateContent(JSON.stringify(messages));
     const parsed = JSON.parse(result.response.text() || "{}");
@@ -290,7 +214,7 @@ export async function analyzeTrends(messages: ChatMessage[]): Promise<{
       topicTrends: parsed.topicTrends
         ? parsed.topicTrends.map((trend: { topic: string; frequency: number; timestamp: string }) => ({
             ...trend,
-            topic: postprocessResponse(trend.topic),
+            topic: (trend.topic),
           }))
         : [],
       sentimentTrends: parsed.sentimentTrends || [],
@@ -308,8 +232,10 @@ export async function processFileWithAI(filePath: string, fileType: string, user
     if (fileType.startsWith("image/")) {
       return await analyzeImageFile(filePath, fileType, userQuery);
     }
+    if (fileType === "application/pdf") {
+      return await analyzePdfFile(filePath, userQuery);
+    }
     if (
-      fileType === "application/pdf" ||
       fileType === "application/msword" ||
       fileType === "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
     ) {
@@ -390,5 +316,26 @@ async function analyzeDocumentFile(filePath: string, userQuery: string): Promise
   } catch (error: any) {
     console.error("Document analysis error:", error);
     throw new Error(`Failed to analyze document: ${error.message}`);
+  }
+}
+
+async function analyzePdfFile(filePath: string, userQuery: string): Promise<string> {
+  try {
+    const pdfBuffer = await fs.readFile(filePath);
+    const model = getGenerativeModel({
+      systemInstruction:
+        "You are an expert at analyzing documents. Provide helpful insights and answer questions about the document content.",
+      maxOutputTokens: 1024,
+      temperature: 0.7,
+    });
+    // Gemini can read PDFs directly, so we send the real file instead of guessing at its text.
+    const result = await model.generateContent([
+      { text: userQuery || "Summarize the key points of this document." },
+      { inlineData: { mimeType: "application/pdf", data: pdfBuffer.toString("base64") } },
+    ]);
+    return result.response.text() || "I couldn't analyze this PDF properly.";
+  } catch (error: any) {
+    console.error("PDF analysis error:", error);
+    throw new Error(`Failed to analyze PDF: ${error.message}`);
   }
 }

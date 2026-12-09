@@ -8,14 +8,13 @@ export interface IStorage {
   getUser(id: number): Promise<User | undefined>;
   getUserByUsername(username: string): Promise<User | undefined>;
   getUserByEmail(email: string): Promise<User | undefined>;
-  createUser(user: InsertUser): Promise<User>;
+  createUser(user: InsertUser & { isAdmin?: boolean }): Promise<User>;
   updateUser(id: number, updates: Partial<User>): Promise<User>;
   getMessages(userId: number): Promise<Message[]>;
   createMessage(message: InsertMessage): Promise<Message>;
   clearMessages(userId: number): Promise<void>;
   getUserPreferences(userId: number): Promise<Preference>;
   updateUserPreferences(userId: number, preferences: InsertPreference): Promise<Preference>;
-  updateStripeCustomerId(userId: number, customerId: string): Promise<User>;
   sessionStore: session.Store;
 }
 
@@ -52,7 +51,7 @@ export class MemStorage implements IStorage {
     );
   }
 
-  async createUser(insertUser: InsertUser): Promise<User> {
+  async createUser(insertUser: InsertUser & { isAdmin?: boolean }): Promise<User> {
     const id = this.currentId++;
     const user: User = {
       id,
@@ -60,11 +59,7 @@ export class MemStorage implements IStorage {
       email: insertUser.email || null,
       password: insertUser.password,
       isGuest: insertUser.isGuest !== undefined ? insertUser.isGuest : true,
-      isAdmin: false,
-      subscriptionTier: "free",
-      subscriptionEndsAt: null,
-      stripeCustomerId: null,
-      stripeSubscriptionId: null,
+      isAdmin: insertUser.isAdmin === true,
       createdAt: new Date(),
     };
     this.users.set(id, user);
@@ -149,21 +144,6 @@ export class MemStorage implements IStorage {
 
     this.preferences.set(userId, updatedPrefs);
     return updatedPrefs;
-  }
-
-  async updateStripeCustomerId(userId: number, customerId: string): Promise<User> {
-    const user = await this.getUser(userId);
-    if (!user) {
-      throw new Error('User not found');
-    }
-
-    const updatedUser = {
-      ...user,
-      stripeCustomerId: customerId
-    };
-
-    this.users.set(userId, updatedUser);
-    return updatedUser;
   }
 }
 

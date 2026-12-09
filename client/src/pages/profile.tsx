@@ -9,7 +9,7 @@ import {
 } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { Loader2, LogOut, ArrowUpRight, Shield } from "lucide-react";
+import { Loader2, LogOut, Shield } from "lucide-react";
 import { Separator } from "@/components/ui/separator";
 import { Badge } from "@/components/ui/badge";
 
@@ -27,22 +27,9 @@ export default function ProfilePage() {
   }
 
   return (
-    <div className="container mx-auto max-w-7xl p-4 min-h-screen">
-      <div className="grid grid-cols-[1fr_400px] gap-4">
-        <div></div>
-
-        <div className="relative mt-8">
-          {!user.isAdmin && (
-            <Button
-              variant="default"
-              className="absolute -top-12 right-0 gap-2"
-              onClick={() => setLocation("/subscription")}
-            >
-              <ArrowUpRight className="h-4 w-4" />
-              Upgrade Plan
-            </Button>
-          )}
-
+    <div className="container mx-auto p-4 min-h-screen">
+      <div className="mx-auto w-full max-w-xl">
+        <div className="relative mt-4 sm:mt-8">
           <Card>
             <CardHeader>
               <div className="flex items-center justify-between">
@@ -75,12 +62,18 @@ export default function ProfilePage() {
                         Administrator
                       </Badge>
                     ) : (
-                      <Badge variant="outline" className="capitalize">
-                        {user.subscriptionTier}
+                      <Badge variant="outline">
+                        {user.isGuest ? "Guest" : "Member"}
                       </Badge>
                     )}
                   </div>
                 </div>
+                {user.isGuest && (
+                  <p className="text-sm text-muted-foreground">
+                    You are using a guest account. Everything in VOID CHAT is free, and you can{" "}
+                    <a className="underline" href="/auth">create an account</a> any time.
+                  </p>
+                )}
                 {user.isAdmin && (
                   <div className="mt-4 p-4 bg-primary/10 rounded-lg">
                     <h4 className="font-medium mb-2 flex items-center gap-2">

@@ -11,10 +11,8 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import type { Message } from "@shared/schema";
-import { ConversationMemory } from "@/components/chat/conversation-memory";
-import { UserCircle2, ChevronLeft, ChevronRight, ArrowUpRight, Share2, FileText } from "lucide-react";
+import { UserCircle2, ChevronLeft, ChevronRight, FileText } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
-import { Badge } from "@/components/ui/badge";
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle, DrawerTrigger } from "@/components/ui/drawer";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import {
@@ -146,7 +144,7 @@ export default function Chat() {
         setSelectedFile(null); // Clear the selected file after sending
         return cleanedContent;
       } catch (error) {
-        console.error('Error during streaming:', error);
+        console.error('Error sending message:', error);
         throw error;
       } finally {
         queryClient.invalidateQueries({ queryKey: ["/api/messages"] });
@@ -275,9 +273,6 @@ export default function Chat() {
                   </DrawerContent>
                 </Drawer>
               )}
-              <Badge variant="outline" className="capitalize">
-                {user?.subscriptionTier}
-              </Badge>
               <ThemeToggle />
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
@@ -294,14 +289,6 @@ export default function Chat() {
                   <DropdownMenuItem asChild>
                     <Link href="/profile">View Profile</Link>
                   </DropdownMenuItem>
-                  {!user?.isAdmin && (
-                    <DropdownMenuItem asChild className="md:hidden">
-                      <Link href="/subscription" className="flex items-center gap-2">
-                        <ArrowUpRight className="h-4 w-4" />
-                        <span>Upgrade to Pro</span>
-                      </Link>
-                    </DropdownMenuItem>
-                  )}
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
@@ -314,7 +301,7 @@ export default function Chat() {
         preferences.spacing === 'comfortable' ? 'gap-4' : 'gap-2'
       }`}>
         <div className="flex-1 container mx-auto p-2 sm:p-4 flex flex-col">
-          <div className="flex-1 grid grid-cols-[1fr] md:grid-cols-[auto_1fr_auto] gap-4 relative h-full">
+          <div className="flex-1 grid grid-cols-[1fr] md:grid-cols-[auto_1fr] gap-4 relative h-full">
             {isDesktop && (
               <>
                 <div className={`transition-all duration-300 ${showSidebar ? 'w-[300px]' : 'w-0 overflow-hidden'}`}>
@@ -362,23 +349,6 @@ export default function Chat() {
               </div>
             </Card>
 
-            {!user?.isAdmin && isDesktop && (
-              <div className="w-[200px] hidden md:flex flex-col items-end pt-4 pr-4">
-                <Link href="/subscription">
-                  <Button
-                    variant="default"
-                    size="lg"
-                    className="flex items-center gap-2 w-full shadow-lg hover:shadow-xl transition-shadow"
-                  >
-                    <ArrowUpRight className="h-5 w-5" />
-                    <div className="flex flex-col items-start">
-                      <span className="text-sm">Upgrade Now</span>
-                      <span className="text-xs opacity-90">Get GPT-4 & More</span>
-                    </div>
-                  </Button>
-                </Link>
-              </div>
-            )}
           </div>
         </div>
       </div>

@@ -1,21 +1,28 @@
 import type { Express, Request, Response, NextFunction } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
-import { insertMessageSchema, insertPreferenceSchema, guestToFullAccountSchema, SubscriptionTier } from "@shared/schema";
-import { generateResponse, generateSummary, generateSuggestions, analyzeTopicConnections, generateStreamingResponse, processFileWithAI } from "./gemini";
-import { cleanText } from "./text-processor"; // Import our simplified text processor
+import { insertMessageSchema, insertPreferenceSchema, guestToFullAccountSchema } from "@shared/schema";
+import { generateResponse, generateSummary, generateSuggestions, analyzeTopicConnections, processFileWithAI } from "./gemini";
 import { setupAuth } from "./auth";
-import { WritableStream } from 'node:stream/web';
-import { createSubscriptionSession, SUBSCRIPTION_PRICES, stripe } from "./stripe";
 import multer from "multer";
 import path from "path";
 import express from "express";
 import crypto from 'crypto';
-import passport from 'passport';
-import { hashPassword, getUploadsDir } from './utils';
+import { hashPassword, getUploadsDir, publicUser } from './utils';
+import { rateLimit } from './rate-limit';
 import fs from 'fs/promises'; // Promise-based file operations
-import { createReadStream } from 'fs'; // For stream operations
 
+
+// File types people can upload, and the file extension we store them with.
+const ALLOWED_UPLOAD_TYPES: Record<string, string> = {
+  'image/jpeg': '.jpg',
+  'image/png': '.png',
+  'image/gif': '.gif',
+  'application/pdf': '.pdf',
+  'text/plain': '.txt',
+  'application/msword': '.doc',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': '.docx',
+};
 
 // Configure multer for file uploads
 const upload = multer({
@@ -35,25 +42,17 @@ const upload = multer({
       }
     },
     filename: function (req, file, cb) {
-      const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
-      cb(null, file.fieldname + '-' + uniqueSuffix + path.extname(file.originalname));
+      // Random, unguessable name. The extension comes from the checked file type, never from
+      // the uploaded file's own name (so nobody can upload "evil.html" as an image).
+      const ext = ALLOWED_UPLOAD_TYPES[file.mimetype] || "";
+      cb(null, `file-${crypto.randomBytes(16).toString("hex")}${ext}`);
     }
   }),
   limits: {
     fileSize: 10 * 1024 * 1024, // 10MB limit
   },
   fileFilter: (req, file, cb) => {
-    const allowedTypes = [
-      'image/jpeg',
-      'image/png',
-      'image/gif',
-      'application/pdf',
-      'text/plain',
-      'application/msword',
-      'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
-    ];
-
-    if (allowedTypes.includes(file.mimetype)) {
+    if (file.mimetype in ALLOWED_UPLOAD_TYPES) {
       cb(null, true);
     } else {
       cb(new Error('Invalid file type. Only images, PDFs, and documents are allowed.'));
@@ -65,13 +64,28 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Set up authentication routes first
   setupAuth(app);
 
+  // Limits (protect the shared Gemini key from abuse; everyone gets the same free limits)
+  const guestLimiter = rateLimit({ windowMs: 60 * 60 * 1000, max: 30, message: "Too many guest sessions from this network. Please try again later." });
+  const chatLimiter = rateLimit({
+    windowMs: 10 * 60 * 1000,
+    max: 60,
+    key: (req) => `u${req.user?.id ?? req.ip}`,
+    message: "You're sending messages very quickly. Please wait a minute and try again.",
+  });
+  const aiLimiter = rateLimit({
+    windowMs: 10 * 60 * 1000,
+    max: 60,
+    key: (req) => `u${req.user?.id ?? req.ip}`,
+    message: "Too many AI requests. Please wait a minute and try again.",
+  });
+
   // Guest login route - after auth setup
-  app.post("/api/guest-login", async (req, res) => {
+  app.post("/api/guest-login", guestLimiter, async (req, res) => {
     try {
       // Create a temporary guest user with isGuest flag
       const guestUser = await storage.createUser({
-        username: `guest_${Date.now()}`,
-        password: crypto.randomBytes(16).toString('hex'),
+        username: `guest_${crypto.randomBytes(6).toString('hex')}`,
+        password: await hashPassword(crypto.randomBytes(16).toString('hex')),
         isGuest: true
       });
 
@@ -83,7 +97,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
         // Clear any existing messages for this new guest user
         await storage.clearMessages(guestUser.id);
-        res.status(200).json(guestUser);
+        res.status(200).json(publicUser(guestUser));
       });
     } catch (error) {
       console.error("Guest login error:", error);
@@ -116,15 +130,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.post("/api/messages", requireAuth, async (req, res) => {
+  app.post("/api/messages", requireAuth, chatLimiter, async (req, res) => {
     try {
+      // Only "user" messages can be posted by the browser; assistant replies are written by the server.
       const data = insertMessageSchema.parse({
-        ...req.body,
+        content: req.body?.content,
+        role: "user",
         userId: req.user!.id // Add user ID to the message
       });
-      console.log("Processing message request:", { role: data.role, getResponse: req.body.getResponse });
+      if (data.content.trim().length === 0 || data.content.length > 8000) {
+        return res.status(400).json({ message: "Messages must be between 1 and 8000 characters." });
+      }
 
-      if (data.role === "user" && req.body.getResponse) {
+      if (req.body.getResponse) {
         await storage.createMessage(data);
         const history = await storage.getMessages(req.user!.id); // Get user-specific history
         const recentMessages = history.slice(-10);
@@ -206,8 +224,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
         const message = await storage.createMessage(data);
         res.json(message);
       }
-    } catch (error) {
+    } catch (error: any) {
       console.error("Error processing message:", error);
+      if (error?.issues?.length) {
+        return res.status(400).json({ message: "That message could not be sent. Please check it and try again." });
+      }
       res.status(500).json({ message: "Failed to process message" });
     }
   });
@@ -234,12 +255,23 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.json(preferences);
     } catch (error: any) {
       console.error("Error updating preferences:", error);
+      if (error?.issues?.length) {
+        return res.status(400).json({ message: "Invalid preferences." });
+      }
       res.status(500).json({ message: "Failed to update preferences" });
     }
   });
 
   // File upload endpoint
-  app.post("/api/upload", requireAuth, upload.single('file'), async (req, res) => {
+  app.post("/api/upload", requireAuth, aiLimiter, (req: Request, res: Response, next: NextFunction) => {
+    upload.single('file')(req, res, (err: any) => {
+      if (err) {
+        const tooBig = err.code === 'LIMIT_FILE_SIZE';
+        return res.status(400).json({ message: tooBig ? "That file is too large (10 MB max)." : err.message || "Upload failed" });
+      }
+      next();
+    });
+  }, async (req, res) => {
     try {
       if (!req.file) {
         return res.status(400).json({ message: "No file uploaded" });
@@ -260,11 +292,22 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Serve uploaded files
-  app.use('/uploads', express.static(getUploadsDir()));
+  // Only signed-in people can open uploaded files, and browsers are told to download them
+  // (never to run them), so an uploaded file can't act as a web page.
+  app.use('/uploads', requireAuth, express.static(getUploadsDir(), {
+    index: false,
+    setHeaders: (res) => {
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Content-Disposition', 'attachment');
+    },
+  }));
 
   // Add route for converting guest account to full account
   app.post("/api/guest-to-full", requireAuth, async (req, res) => {
     try {
+      if (!req.user!.isGuest) {
+        return res.status(400).json({ message: "This account is already a full account." });
+      }
       const { username, email, password } = guestToFullAccountSchema.parse(req.body);
 
       // Check if username or email already exists
@@ -287,15 +330,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
         isGuest: false
       });
 
-      res.json(updatedUser);
+      res.json(publicUser(updatedUser));
     } catch (error: any) {
       console.error("Error converting guest account:", error);
+      if (error?.issues?.length) {
+        return res.status(400).json({ message: error.issues.map((i: any) => i.message).join(". ") });
+      }
       res.status(500).json({ message: "Failed to convert guest account" });
     }
   });
   
   // Add route for analyzing uploaded files with AI
-  app.post("/api/analyze-file", requireAuth, async (req, res) => {
+  app.post("/api/analyze-file", requireAuth, aiLimiter, async (req, res) => {
     try {
       const { filePath, fileType, userQuery } = req.body;
       
@@ -339,78 +385,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // Update subscription creation route to require email
-  app.post("/api/create-subscription", requireAuth, async (req, res) => {
-    try {
-      if (!stripe) {
-        return res.status(503).json({
-          message: "Subscriptions are not configured on this deployment."
-        });
-      }
-
-      // Validate tier is one of the valid subscription tiers
-      const { tier } = req.body;
-      const validTier = tier as keyof typeof SUBSCRIPTION_PRICES;
-      const priceId = SUBSCRIPTION_PRICES[validTier];
-
-      if (!priceId) {
-        return res.status(400).json({
-          message: `Subscription tier '${tier}' is not available.`
-        });
-      }
-
-      const user = req.user;
-      if (!user) {
-        return res.status(401).json({ message: "User not authenticated" });
-      }
-
-      // Check if user has email
-      if (!user.email) {
-        return res.status(400).json({
-          message: "Please add an email address to your account before subscribing",
-          requiresEmail: true
-        });
-      }
-
-      // Get the host from headers
-      const protocol = req.headers['x-forwarded-proto'] || req.protocol;
-      const host = req.headers['x-forwarded-host'] || req.get('host');
-      const baseUrl = `${protocol}://${host}`;
-
-      // Create absolute return URL
-      const returnUrl = new URL('/subscription', baseUrl).toString();
-
-      // Create or update Stripe customer
-      let stripeCustomerId = user.stripeCustomerId;
-      if (!stripeCustomerId) {
-        const customer = await stripe.customers.create({
-          email: user.email,
-          metadata: {
-            userId: user.id.toString()
-          }
-        });
-        stripeCustomerId = customer.id;
-        await storage.updateStripeCustomerId(user.id, customer.id);
-      }
-
-      // Create Stripe checkout session
-      const sessionUrl = await createSubscriptionSession(
-        stripeCustomerId,
-        priceId,
-        returnUrl
-      );
-
-      res.json({ url: sessionUrl });
-    } catch (error: any) {
-      console.error("Subscription creation error:", error);
-      res.status(500).json({
-        message: "Failed to create subscription",
-        error: error.message
-      });
-    }
-  });
-
-
   // Add email update endpoint
   app.post("/api/user/update-email", requireAuth, async (req, res) => {
     try {
@@ -431,7 +405,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         email
       });
 
-      res.json(updatedUser);
+      res.json(publicUser(updatedUser));
     } catch (error: any) {
       console.error("Error updating email:", error);
       res.status(500).json({ message: "Failed to update email address" });
@@ -439,7 +413,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Existing message endpoints (removed GPT-4o checks)
-  app.get("/api/suggestions", requireAuth, async (_req, res) => {
+  app.get("/api/suggestions", requireAuth, aiLimiter, async (_req, res) => {
     try {
       const suggestions = await generateSuggestions();
       res.json(suggestions);
@@ -449,7 +423,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.get("/api/summary", requireAuth, async (req, res) => {
+  app.get("/api/summary", requireAuth, aiLimiter, async (req, res) => {
     try {
       const messages = await storage.getMessages(req.user!.id); //filter by user ID
       const formattedMessages = messages.map(m => ({
@@ -468,7 +442,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.get("/api/topic-connections", requireAuth, async (req, res) => {
+  app.get("/api/topic-connections", requireAuth, aiLimiter, async (req, res) => {
     try {
       const messages = await storage.getMessages(req.user!.id); //filter by user ID
       const formattedMessages = messages.map(m => ({
@@ -498,46 +472,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // Add the file processing logic for fine-tuning
-  app.post("/api/fine-tune", requireAuth, async (req, res) => {
-    try {
-      // For demonstration only - in a real app this would need proper error handling
-      // and file format validation
-      console.log("Fine-tuning is not fully implemented in this version");
-      
-      // Create a sample response with a mock job ID
-      res.json({
-        message: "Fine-tuning is temporarily disabled while we fix text spacing issues",
-        jobId: "ft-mock-" + Date.now()
-      });
-    } catch (error: any) {
-      console.error("Error with fine-tuning:", error);
-      res.status(500).json({
-        message: "Fine-tuning is currently disabled",
-        error: error.message
-      });
-    }
+  // Unknown API paths get a clear JSON 404 (instead of the web page).
+  app.all("/api/*", (_req, res) => {
+    res.status(404).json({ message: "Not found" });
   });
-
-  app.get("/api/fine-tune/:jobId", requireAuth, async (req, res) => {
-    try {
-      // Return mock job status since fine-tuning is disabled
-      res.json({
-        id: req.params.jobId,
-        status: "completed",
-        message: "Fine-tuning is temporarily disabled while we fix text spacing issues",
-        created_at: new Date().toISOString(),
-        finished_at: new Date().toISOString()
-      });
-    } catch (error: any) {
-      console.error("Error retrieving fine-tuning job:", error);
-      res.status(500).json({
-        message: "Failed to retrieve fine-tuning job",
-        error: error.message
-      });
-    }
-  });
-
 
   const httpServer = createServer(app);
   return httpServer;
