@@ -1,10 +1,26 @@
+# Dependencies and build output
 node_modules
 dist
-.DS_Store
 server/public
 vite.config.ts.*
 *.tar.gz
+*.tsbuildinfo
+
+# Secrets: never commit these
 .env
 .env.*
 !.env.example
+*.pem
+*.key
+
+# Local files
 uploads/
+.DS_Store
+*.log
+.vercel
+.idea
+.vscode
+
+# Playwright / test output
+test-results/
+playwright-report/

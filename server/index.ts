@@ -3,6 +3,7 @@ import { registerRoutes } from "./routes";
 import { setupVite, serveStatic, log } from "./vite";
 import session from "express-session";
 import { storage } from "./storage";
+import { AIServiceError } from "./gemini";
 
 // Vercel does not always set NODE_ENV for functions, so treat Vercel as production
 const isVercel = Boolean(process.env.VERCEL);
@@ -73,13 +74,18 @@ async function initialize() {
   log("Registering routes...");
   const server = await registerRoutes(app);
 
-  // Global error handler
+  // Global error handler (used when a route calls next(err))
   app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
-    const status = err.status || err.statusCode || 500;
-    const message = err.message || "Internal Server Error";
-
     console.error("Error:", err);
-    res.status(status).json({ message });
+    if (res.headersSent) return;
+    // Errors we created on purpose carry a safe, friendly message. Anything else
+    // (crashes, library errors) gets a generic message so internal details stay in the logs.
+    if (err instanceof AIServiceError) {
+      return res.status(err.status).json({ message: err.message });
+    }
+    const status = err.status || err.statusCode || 500;
+    const safeMessage = status >= 400 && status < 500 && typeof err.expose === "boolean" && err.expose ? err.message : null;
+    res.status(status).json({ message: safeMessage || "Something went wrong. Please try again." });
   });
 
   // Setup Vite only in development

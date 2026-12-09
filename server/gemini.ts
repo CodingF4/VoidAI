@@ -11,15 +11,27 @@ function getClient(): GoogleGenerativeAI {
   return new GoogleGenerativeAI(apiKey);
 }
 
-const VOID_PERSONA = `You are VOID, a friendly, curious and clear AI assistant. You give helpful, honest and personalized answers and keep a warm, conversational tone.
+const VOID_PERSONA = `You are VOID, the friendly and helpful AI assistant of VOID CHAT, a free AI chat website.
 
-Writing style:
-- Write in normal, natural English with standard spacing and punctuation.
-- Keep answers focused, with short paragraphs.
-- The chat window shows plain text only, so do not use Markdown symbols (no **bold**, no # headings, no backticks). For lists, put each item on its own line starting with "1." or "-".
-- If you are not sure about something, say so instead of guessing.`;
+- Write in natural English with normal spacing and punctuation between words.
+- Use Markdown (bold, lists, code blocks) when it makes an answer clearer.
+- Keep a warm, conversational tone, and say so when you are not sure about something.`;
 
 type ChatMessage = { role: string; content: string };
+
+/** Longest reply VOID can write in one go (was 300, later 1024; both could cut answers off mid-sentence). */
+const CHAT_MAX_OUTPUT_TOKENS = 2048;
+
+const TRUNCATED_NOTE = "\n\n_(This reply was cut short because it reached the length limit. Ask me to continue.)_";
+
+/** Error whose message is safe to show to users. The real cause is logged on the server. */
+export class AIServiceError extends Error {
+  status = 502;
+  constructor(message = "VOID couldn't answer right now. Please try again in a moment.") {
+    super(message);
+    this.name = "AIServiceError";
+  }
+}
 
 function toGeminiContents(messages: ChatMessage[]): Array<{ role: "user" | "model"; parts: Array<{ text: string }> }> {
   const contents: Array<{ role: "user" | "model"; parts: Array<{ text: string }> }> = [];
@@ -49,7 +61,7 @@ function getGenerativeModel(options?: { systemInstruction?: string; json?: boole
     systemInstruction: options?.systemInstruction,
     generationConfig: {
       temperature: options?.temperature ?? 0.8,
-      maxOutputTokens: options?.maxOutputTokens ?? 1024,
+      maxOutputTokens: options?.maxOutputTokens ?? CHAT_MAX_OUTPUT_TOKENS,
       ...(options?.json ? { responseMimeType: "application/json" } : {}),
     },
   });
@@ -61,17 +73,41 @@ export async function generateResponse(messages: ChatMessage[]): Promise<string>
     const model = getGenerativeModel({
       systemInstruction: VOID_PERSONA,
       temperature: 0.8,
-      maxOutputTokens: 1024,
+      maxOutputTokens: CHAT_MAX_OUTPUT_TOKENS,
     });
     const contents = toGeminiContents(messages);
     if (!contents.length) {
       return "Hello! How can I help you today?";
     }
     const result = await model.generateContent({ contents });
-    return result.response.text() || "I apologize, I couldn't generate a response.";
+    const candidate = result.response.candidates?.[0];
+    const finishReason = candidate?.finishReason;
+    let text = "";
+    try {
+      text = result.response.text() || "";
+    } catch (textError) {
+      // The SDK throws when a reply was blocked (e.g. safety). Treat it as no reply.
+      console.error("Gemini response had no readable text:", textError);
+    }
+
+    if (!text.trim()) {
+      console.error("Gemini returned an empty reply. finishReason:", finishReason, "promptFeedback:", result.response.promptFeedback);
+      if (finishReason === "SAFETY" || finishReason === "RECITATION" || result.response.promptFeedback?.blockReason) {
+        throw new AIServiceError("VOID can't answer that one. Try asking in a different way.");
+      }
+      throw new AIServiceError();
+    }
+
+    if (finishReason === "MAX_TOKENS") {
+      console.warn("Gemini reply hit the output token limit and was cut short.");
+      return text.trimEnd() + TRUNCATED_NOTE;
+    }
+    return text;
   } catch (error: any) {
+    if (error instanceof AIServiceError) throw error;
     console.error("Gemini API error:", error);
-    return "I apologize, but I encountered an error. Please try again.";
+    // Let the route report a real error instead of saving a fake "assistant" message.
+    throw new AIServiceError();
   }
 }
 

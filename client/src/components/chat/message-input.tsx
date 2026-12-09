@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Send, Trash2, Share2, Paperclip, X } from "lucide-react";
@@ -32,6 +33,9 @@ export function MessageInput({
   isLoading,
   selectedFile 
 }: MessageInputProps) {
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const formatSize = (bytes: number) =>
+    bytes < 1024 ? `${bytes} B` : bytes < 1024 * 1024 ? `${Math.round(bytes / 1024)} KB` : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   return (
     <form onSubmit={onSubmit} className="flex flex-col gap-2">
       {selectedFile && (
@@ -39,7 +43,7 @@ export function MessageInput({
           <div className="flex-1 truncate text-sm">
             <span className="font-medium">{selectedFile.name}</span>
             <span className="text-muted-foreground ml-2">
-              ({Math.round(selectedFile.size / 1024)}KB)
+              ({formatSize(selectedFile.size)})
             </span>
           </div>
           <Button
@@ -71,7 +75,7 @@ export function MessageInput({
           )}
         </div>
         <div className="flex gap-2 justify-end sm:justify-start">
-          <Dialog>
+          <Dialog open={uploadOpen} onOpenChange={setUploadOpen}>
             <DialogTrigger asChild>
               <Button
                 type="button"
@@ -87,7 +91,12 @@ export function MessageInput({
               <DialogHeader>
                 <DialogTitle>Upload File</DialogTitle>
               </DialogHeader>
-              <FileUpload onFileSelect={onFileSelect || (() => {})} />
+              <FileUpload
+                onFileSelect={(file) => {
+                  onFileSelect?.(file);
+                  setUploadOpen(false); // close the dialog once a file is chosen
+                }}
+              />
             </DialogContent>
           </Dialog>
           <Button
