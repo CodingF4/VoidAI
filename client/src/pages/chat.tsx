@@ -8,7 +8,7 @@ import { ConversationStarters } from "@/components/chat/conversation-starters";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { apiRequest, queryClient } from "@/lib/queryClient";
+import { apiRequest, queryClient, throwIfResNotOk } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import type { Message } from "@shared/schema";
 import { UserCircle2, ChevronLeft, ChevronRight, FileText } from "lucide-react";
@@ -104,9 +104,7 @@ export default function Chat() {
           })
         });
 
-        if (!response.ok) {
-          throw new Error(`HTTP error! status: ${response.status}`);
-        }
+        await throwIfResNotOk(response);
 
         const aiMessageId = Date.now() + 1;
         
@@ -199,9 +197,7 @@ export default function Chat() {
         body: formData,
       });
 
-      if (!response.ok) {
-        throw new Error('Failed to upload file');
-      }
+      await throwIfResNotOk(response);
 
       const data = await response.json();
       
