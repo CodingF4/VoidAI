@@ -53,7 +53,7 @@ This is a hands-on review of VOID CHAT (the code in this repo and the live site 
 
 ### Medium
 
-8. **The summary re-runs the AI after every message** on desktop (the sidebar refetches). That is slow and wastes quota. Make it a "Refresh summary" button, or only update after every few messages and cache the result.
+8. **The summary re-runs the AI after every message** on desktop (the sidebar refetches). That is slow and wastes quota. Make it a "Refresh summary" button, or only update after every few messages and cache the result. In the live test the desktop sidebar also stayed on "Start chatting and a summary will appear here" after a reply was shown (it updates late or not at all).
 9. **Several settings do nothing.** Color scheme, message layout and "sidebar visible" are saved but never used by the page. "Remember me" on login does nothing either (the cookie lasts 24 hours always). Remove them or make them work.
 10. **Guest accounts pile up forever** in memory (and would in a database). Delete guests after a few days of inactivity.
 11. **No account tools:** no change password, delete account, forgot password, or way for a guest to turn into a full account (the old screen was part of the paid flow and was removed; `/api/guest-to-full` still exists on the server).
