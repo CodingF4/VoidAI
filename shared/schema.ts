@@ -1,4 +1,4 @@
-import { pgTable, text, serial, timestamp, integer, boolean, index, varchar, json } from "drizzle-orm/pg-core";
+import { pgTable, text, serial, timestamp, integer, boolean, index, varchar, json, customType } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -31,6 +31,25 @@ export const messages = pgTable("messages", {
   // Deleting a chat deletes its messages.
   conversationId: integer("conversation_id").references(() => conversations.id, { onDelete: "cascade" }),
 }, (table) => [index("messages_conversation_idx").on(table.conversationId, table.timestamp)]);
+
+// Raw bytes (Postgres "bytea"), returned as a Node Buffer.
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({
+  dataType() {
+    return "bytea";
+  },
+});
+
+// Files people upload to analyze. The bytes live in Postgres (not on disk) because each Vercel
+// request can run on a different server, and a server's disk is not shared or permanent.
+export const uploads = pgTable("uploads", {
+  id: text("id").primaryKey(), // random, unguessable ("file-" + 32 hex characters)
+  userId: integer("user_id").references(() => users.id).notNull(),
+  filename: text("filename").notNull(), // the name the person gave the file
+  mimeType: text("mime_type").notNull(),
+  size: integer("size").notNull(),
+  data: bytea("data").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [index("uploads_user_created_idx").on(table.userId, table.createdAt)]);
 
 // Login sessions (used by connect-pg-simple, so logins survive across Vercel instances).
 export const sessions = pgTable("session", {
@@ -106,6 +125,8 @@ export type User = typeof users.$inferSelect;
 export type InsertMessage = z.infer<typeof insertMessageSchema>;
 export type Message = typeof messages.$inferSelect;
 export type Conversation = typeof conversations.$inferSelect;
+export type Upload = typeof uploads.$inferSelect;
+export type InsertUpload = typeof uploads.$inferInsert;
 export type InsertPreference = z.infer<typeof insertPreferenceSchema>;
 export type Preference = typeof preferences.$inferSelect;
 

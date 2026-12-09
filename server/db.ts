@@ -88,7 +88,7 @@ export function getDb() {
 
 // Postgres error codes that just mean "this already exists": safe to skip when re-running.
 const ALREADY_EXISTS = new Set(["42P07", "42710", "42701", "23505"]);
-const REQUIRED_TABLES = ["users", "messages", "conversations", "preferences", "session"];
+const REQUIRED_TABLES = ["users", "messages", "conversations", "preferences", "session", "uploads"];
 
 /**
  * Makes sure the tables exist. Cheap when they already do: one catalog lookup, no locks and no DDL.

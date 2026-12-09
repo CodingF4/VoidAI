@@ -9,57 +9,61 @@ import multer from "multer";
 import path from "path";
 import express from "express";
 import crypto from 'crypto';
-import { hashPassword, getUploadsDir, publicUser } from './utils';
+import { hashPassword, publicUser } from './utils';
 import { rateLimit } from './rate-limit';
-import fs from 'fs/promises'; // Promise-based file operations
 
 
-// File types people can upload, and the file extension we store them with.
+// File types people can upload, and the file extension used in their download link.
+// Images and PDFs are sent to Gemini as-is; text files are sent as text.
 const ALLOWED_UPLOAD_TYPES: Record<string, string> = {
   'image/jpeg': '.jpg',
   'image/png': '.png',
   'image/gif': '.gif',
+  'image/webp': '.webp',
   'application/pdf': '.pdf',
   'text/plain': '.txt',
-  'application/msword': '.doc',
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': '.docx',
+  'text/markdown': '.md',
+  'text/csv': '.csv',
 };
 
-// Configure multer for file uploads
+// Vercel functions accept request bodies up to 4.5 MB, so 4 MB (plus form overhead) is the real ceiling.
+const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
+// Uploaded files are kept for a week, and each person keeps their newest 20.
+const UPLOAD_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+const UPLOADS_PER_USER = 20;
+
+// Files are held in memory just long enough to save them in the database (nothing is written to disk).
 const upload = multer({
-  storage: multer.diskStorage({
-    destination: async function (req, file, cb) {
-      const uploadDir = getUploadsDir();
-      try {
-        // Make directory if it doesn't exist
-        try {
-          await fs.access(uploadDir);
-        } catch {
-          await fs.mkdir(uploadDir, { recursive: true });
-        }
-        cb(null, uploadDir);
-      } catch (error) {
-        cb(error as Error, uploadDir);
-      }
-    },
-    filename: function (req, file, cb) {
-      // Random, unguessable name. The extension comes from the checked file type, never from
-      // the uploaded file's own name (so nobody can upload "evil.html" as an image).
-      const ext = ALLOWED_UPLOAD_TYPES[file.mimetype] || "";
-      cb(null, `file-${crypto.randomBytes(16).toString("hex")}${ext}`);
-    }
-  }),
-  limits: {
-    fileSize: 10 * 1024 * 1024, // 10MB limit
-  },
+  storage: multer.memoryStorage(),
+  limits: { fileSize: MAX_UPLOAD_BYTES, files: 1 },
   fileFilter: (req, file, cb) => {
     if (file.mimetype in ALLOWED_UPLOAD_TYPES) {
       cb(null, true);
     } else {
-      cb(new Error('Invalid file type. Only images, PDFs, and documents are allowed.'));
+      cb(new Error('Invalid file type. Only images (PNG, JPG, GIF, WebP), PDFs and text files (.txt, .md, .csv) are allowed.'));
     }
   }
 });
+
+/** Check the file's first bytes really match what it claims to be (so a renamed file can't pose as an image). */
+function looksLikeClaimedType(mimeType: string, data: Buffer): boolean {
+  const starts = (...bytes: number[]) => bytes.every((b, i) => data[i] === b);
+  switch (mimeType) {
+    case 'image/png': return starts(0x89, 0x50, 0x4e, 0x47);
+    case 'image/jpeg': return starts(0xff, 0xd8, 0xff);
+    case 'image/gif': return starts(0x47, 0x49, 0x46, 0x38);
+    case 'image/webp': return data.subarray(0, 4).toString('latin1') === 'RIFF' && data.subarray(8, 12).toString('latin1') === 'WEBP';
+    case 'application/pdf': return data.subarray(0, 5).toString('latin1') === '%PDF-';
+    default: return !data.includes(0); // text files must not contain binary zero bytes
+  }
+}
+
+/** "/uploads/file-abc123.png" (or just the name) -> "file-abc123", or null if it isn't one of our names. */
+function uploadIdFromUrl(url: unknown): string | null {
+  if (typeof url !== 'string') return null;
+  const id = path.parse(path.basename(url.split('?')[0])).name;
+  return /^file-[0-9a-f]{32}$/.test(id) ? id : null;
+}
 
 export async function registerRoutes(app: Express): Promise<Server> {
   // Make sure the database tables exist before handling API or upload requests. A failure here is not
@@ -280,49 +284,27 @@ export async function registerRoutes(app: Express): Promise<Server> {
         let aiResponse: string;
         
         if (req.body.attachment) {
-          const { name, type, url } = req.body.attachment;
-          console.log(`Processing file attachment: ${name} (${type})`);
-          console.log(`File URL in request: ${url}`);
-          
+          const { name, url } = req.body.attachment;
+          console.log(`Processing file attachment: ${typeof name === 'string' ? name.slice(0, 100) : '(no name)'}`);
+
           try {
-            // For debugging, let's list all files in the uploads directory
-            try {
-              const files = await fs.readdir(getUploadsDir());
-              console.log("Available files in uploads directory:", files);
-            } catch (dirError) {
-              console.error("Error reading uploads directory:", dirError);
+            // The file lives in the database, and only its owner can use it. The file type comes from
+            // what we saved at upload time, not from what the browser says now.
+            const id = uploadIdFromUrl(url);
+            const file = id ? await storage.getUpload(req.user!.id, id) : undefined;
+            if (!file) {
+              throw new Error("Uploaded file not found for this user");
             }
-            
-            // Get the full path of the uploaded file from the URL
-            // Important: The URL will be in the format "/uploads/file-12345678.pdf"
-            // We need to extract just the filename from the URL
-            const fileName = path.basename(url);
-            console.log(`Extracted filename from URL: ${fileName}`);
-            
-            // Check if the file exists directly in the uploads directory
-            const filePath = path.join(getUploadsDir(), fileName);
-            console.log(`Full file path to be processed: ${filePath}`);
-            
-            // Verify file exists before processing
-            try {
-              await fs.access(filePath);
-              console.log(`File exists and is accessible: ${filePath}`);
-            } catch (error) {
-              const errorMessage = error instanceof Error ? error.message : String(error);
-              console.error(`File not accessible: ${filePath}`);
-              throw new Error(`File not found or not accessible: ${errorMessage}`);
-            }
-            
-            // Process the file with Gemini based on the user's query
-            const fileAnalysis = await processFileWithAI(filePath, type, data.content);
-            
+
+            const fileAnalysis = await processFileWithAI({ data: file.data, mimeType: file.mimeType, filename: file.filename }, data.content);
+
             // Generate response that includes the file analysis
-            aiResponse = `I've analyzed the file you uploaded (${name}). Here's what I found:\n\n${fileAnalysis}\n\nIs there anything specific about this file you'd like to know?`;
-            
+            aiResponse = `I've analyzed the file you uploaded (${file.filename}). Here's what I found:\n\n${fileAnalysis}\n\nIs there anything specific about this file you'd like to know?`;
+
             console.log("File processed successfully");
           } catch (fileError: any) {
             console.error("Error processing file:", fileError);
-            aiResponse = `I'm having trouble analyzing the file you uploaded (${name}). Could you try uploading it again or perhaps in a different format?`;
+            aiResponse = `I'm having trouble analyzing the file you uploaded (${typeof name === 'string' ? name.slice(0, 100) : 'file'}). Could you try uploading it again or perhaps in a different format?`;
           }
         } else {
           // Standard message processing without attachment
@@ -397,12 +379,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // File upload endpoint
+  // File upload endpoint: the file's bytes are saved in the database (not on the server's disk).
   app.post("/api/upload", requireAuth, aiLimiter, (req: Request, res: Response, next: NextFunction) => {
     upload.single('file')(req, res, (err: any) => {
       if (err) {
         const tooBig = err.code === 'LIMIT_FILE_SIZE';
-        return res.status(400).json({ message: tooBig ? "That file is too large (10 MB max)." : err.message || "Upload failed" });
+        return res.status(tooBig ? 413 : 400).json({ message: tooBig ? "That file is too large (4 MB max)." : err.message || "Upload failed" });
       }
       next();
     });
@@ -411,14 +393,34 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!req.file) {
         return res.status(400).json({ message: "No file uploaded" });
       }
+      if (req.file.size === 0) {
+        return res.status(400).json({ message: "That file is empty." });
+      }
+      if (!looksLikeClaimedType(req.file.mimetype, req.file.buffer)) {
+        return res.status(400).json({ message: "That file doesn't look like the type it claims to be." });
+      }
 
-      // Create public URL for the file
-      const fileUrl = `/uploads/${req.file.filename}`;
+      const id = `file-${crypto.randomBytes(16).toString("hex")}`;
+      const filename = `${id}${ALLOWED_UPLOAD_TYPES[req.file.mimetype]}`;
+      // Browsers send non-ASCII names as latin1 bytes inside multipart: turn them back into text.
+      const originalName = Buffer.from(req.file.originalname || "file", "latin1").toString("utf8").slice(0, 200) || "file";
+      await storage.createUpload({
+        id,
+        userId: req.user!.id,
+        filename: originalName,
+        mimeType: req.file.mimetype,
+        size: req.file.size,
+        data: req.file.buffer,
+      });
+
+      // Housekeeping (best effort): drop week-old files and keep each person's newest 20.
+      storage.pruneUploads(req.user!.id, new Date(Date.now() - UPLOAD_MAX_AGE_MS), UPLOADS_PER_USER)
+        .catch((e) => console.error("Upload cleanup failed:", e?.message));
 
       res.json({
         message: "File uploaded successfully",
-        url: fileUrl,
-        filename: req.file.filename
+        url: `/uploads/${filename}`,
+        filename,
       });
     } catch (error: any) {
       console.error("Error uploading file:", error);
@@ -426,16 +428,24 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // Serve uploaded files
-  // Only signed-in people can open uploaded files, and browsers are told to download them
-  // (never to run them), so an uploaded file can't act as a web page.
-  app.use('/uploads', requireAuth, express.static(getUploadsDir(), {
-    index: false,
-    setHeaders: (res) => {
+  // Download an uploaded file. Only its owner can open it, and browsers are told to download it
+  // (never to run it), so an uploaded file can't act as a web page.
+  app.get('/uploads/:name', requireAuth, async (req, res) => {
+    try {
+      const id = uploadIdFromUrl(req.params.name);
+      const file = id ? await storage.getUpload(req.user!.id, id) : undefined;
+      if (!file) return res.status(404).json({ message: "File not found" });
+      res.setHeader('Content-Type', file.mimeType);
+      res.setHeader('Content-Length', String(file.data.length));
       res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.setHeader('Content-Disposition', 'attachment');
-    },
-  }));
+      res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(file.filename)}`);
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.send(file.data);
+    } catch (error) {
+      console.error("Error reading upload:", error);
+      res.status(500).json({ message: "Failed to read file" });
+    }
+  });
 
   // Add route for converting guest account to full account
   app.post("/api/guest-to-full", requireAuth, async (req, res) => {
@@ -478,32 +488,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Add route for analyzing uploaded files with AI
   app.post("/api/analyze-file", requireAuth, aiLimiter, async (req, res) => {
     try {
-      const { filePath, fileType, userQuery } = req.body;
-      
-      if (!filePath || !fileType) {
-        return res.status(400).json({ message: "File path and type are required" });
+      const { filePath, userQuery } = req.body;
+      const id = uploadIdFromUrl(filePath);
+      if (!id) {
+        return res.status(400).json({ message: "File path is required" });
       }
-      
-      // The full path should include the uploads directory
-      // Extract just the filename regardless of how the path was sent
-      const fileName = path.basename(filePath);
-      const fullPath = path.join(getUploadsDir(), fileName);
-      
-      console.log(`Analyzing file: ${fullPath}`);
-      
-      // Verify file exists before processing
-      try {
-        await fs.access(fullPath);
-        console.log(`File exists check passed: ${fullPath}`);
-      } catch (error) {
-        console.error(`File not accessible: ${fullPath}`, error);
+      const file = await storage.getUpload(req.user!.id, id);
+      if (!file) {
         return res.status(404).json({ message: "File not found or not accessible" });
       }
-      
-      // Process the file with Gemini
-      const analysis = await processFileWithAI(fullPath, fileType, userQuery || '');
-      
-      res.json({ 
+
+      const analysis = await processFileWithAI({ data: file.data, mimeType: file.mimeType, filename: file.filename }, typeof userQuery === 'string' ? userQuery : '');
+
+      res.json({
         message: "File analyzed successfully",
         analysis
       });
@@ -551,6 +548,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Summaries are remembered per chat until a new message arrives, so reopening the sidebar (or a
+  // quick retry) doesn't ask Gemini again. Only successes are remembered.
+  const summaryCache = new Map<string, { summary: string; keyInsights: string[] }>();
+
   app.get("/api/summary", requireAuth, aiLimiter, async (req, res) => {
     try {
       const messages = await messagesForRequest(req, res); // this user's chat only
@@ -565,10 +566,20 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.json({ summary: "Start chatting and a summary will appear here.", keyInsights: [] });
       }
 
+      const last = messages[messages.length - 1];
+      const cacheKey = `${req.user!.id}:${last.conversationId ?? 0}:${last.id}:${messages.length}`;
+      const cached = summaryCache.get(cacheKey);
+      if (cached) return res.json(cached);
+
       const summary = await generateSummary(formattedMessages);
+      if (summaryCache.size >= 200) summaryCache.delete(summaryCache.keys().next().value as string);
+      summaryCache.set(cacheKey, summary);
       res.json(summary);
     } catch (error: any) {
       console.error("Error generating summary:", error);
+      if (error instanceof AIServiceError) {
+        return res.status(error.status).json({ message: error.message });
+      }
       res.status(500).json({ message: "Failed to generate summary" });
     }
   });
