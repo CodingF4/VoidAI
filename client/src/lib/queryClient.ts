@@ -2,10 +2,11 @@ import { QueryClient, QueryFunction } from "@tanstack/react-query";
 
 /**
  * Turn a failed response into a readable Error (using the server's "message" when there is one).
- * If the server says we are no longer signed in (for example the temporary server memory was
+ * When `signOutOn401` is true (used for things the person did on purpose, like sending a message)
+ * and the server says we are no longer signed in (for example the temporary server memory was
  * reset), clear the signed-in user so the app sends the person back to the login page.
  */
-export async function throwIfResNotOk(res: Response) {
+export async function throwIfResNotOk(res: Response, signOutOn401 = false) {
   if (res.ok) return;
   let message = res.statusText || `Request failed (${res.status})`;
   try {
@@ -19,7 +20,7 @@ export async function throwIfResNotOk(res: Response) {
   } catch {
     /* keep the default message */
   }
-  if (res.status === 401 && !/\/api\/(login|user|admin\/register|register)$/.test(new URL(res.url, window.location.origin).pathname)) {
+  if (signOutOn401 && res.status === 401 && !/\/api\/(login|user|admin\/register|register)$/.test(new URL(res.url, window.location.origin).pathname)) {
     queryClient.setQueryData(["/api/user"], null);
     message = "Your session ended (the server restarted). Please sign in again.";
   }
@@ -38,7 +39,7 @@ export async function apiRequest(
     credentials: "include",
   });
 
-  await throwIfResNotOk(res);
+  await throwIfResNotOk(res, method.toUpperCase() !== "GET");
   return res;
 }
 
