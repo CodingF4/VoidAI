@@ -104,7 +104,7 @@ export default function Chat() {
           })
         });
 
-        await throwIfResNotOk(response);
+        await throwIfResNotOk(response, true);
 
         const aiMessageId = Date.now() + 1;
         
