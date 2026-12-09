@@ -18,6 +18,8 @@ interface SummaryResponse {
 
 interface ConversationSummaryProps {
   expanded?: boolean;
+  /** Which chat to summarize. Without it the server uses the most recent chat. */
+  conversationId?: number | null;
 }
 
 /** Shown when there is no summary: says why (the server's message when it failed) and offers a retry. */
@@ -34,11 +36,11 @@ function SummaryUnavailable({ isError, message, onRetry }: { isError: boolean; m
   );
 }
 
-export function ConversationSummary({ expanded = false }: ConversationSummaryProps) {
+export function ConversationSummary({ expanded = false, conversationId }: ConversationSummaryProps) {
   const [isOpen, setIsOpen] = useState(false);
 
   const { data: summary, isLoading, isError, error, refetch } = useQuery<SummaryResponse>({
-    queryKey: ["/api/summary"],
+    queryKey: [conversationId ? `/api/summary?conversationId=${conversationId}` : "/api/summary"],
     enabled: expanded, // Auto-fetch when expanded in sidebar
   });
 

@@ -15,14 +15,15 @@ import {
 } from "@/components/ui/select";
 import { usePersonalization } from "@/hooks/use-personalization";
 import { Settings } from "lucide-react";
+import { cn } from "@/lib/utils";
 
-export function PersonalizationSettings() {
+export function PersonalizationSettings({ triggerClassName }: { triggerClassName?: string } = {}) {
   const { preferences, updatePreferences } = usePersonalization();
 
   return (
     <Dialog>
       <DialogTrigger asChild>
-        <Button variant="ghost" size="icon" className="h-9 w-9 rounded-full">
+        <Button variant="ghost" size="icon" className={cn("h-11 w-11 rounded-full", triggerClassName)}>
           <Settings className="h-[1.2rem] w-[1.2rem]" />
           <span className="sr-only">Personalization settings</span>
         </Button>
