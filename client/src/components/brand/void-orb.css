@@ -1,0 +1,172 @@
+/*
+  VOID CHAT animated logo: a 3D-looking "void" orb built with pure CSS.
+  - Only transform / opacity are animated (GPU friendly, smooth on iPhone).
+  - prefers-reduced-motion: every animation is turned off (static orb).
+  Size is controlled with the --orb-size custom property.
+*/
+.void-orb {
+  --orb-size: 136px;
+  position: relative;
+  width: var(--orb-size);
+  height: var(--orb-size);
+  flex-shrink: 0;
+  isolation: isolate;
+}
+
+/* Soft pulsing glow behind everything */
+.void-orb__halo {
+  position: absolute;
+  inset: -22%;
+  border-radius: 9999px;
+  background: radial-gradient(circle, rgba(139, 124, 255, 0.55) 0%, rgba(111, 92, 246, 0.25) 38%, transparent 68%);
+  filter: blur(6px);
+  animation: void-orb-pulse 4.5s ease-in-out infinite;
+  will-change: transform, opacity;
+  z-index: 0;
+}
+
+/* Tilted accretion ring (3D disk). Back half sits behind the sphere, front half in front. */
+.void-orb__ring {
+  position: absolute;
+  left: -24%;
+  right: -24%;
+  top: 50%;
+  height: 0;
+  z-index: 1;
+  transform: rotate(-12deg);
+}
+.void-orb__ring--front {
+  z-index: 3;
+}
+.void-orb__disk {
+  position: absolute;
+  left: 0;
+  right: 0;
+  aspect-ratio: 1 / 1;
+  transform: translateY(-50%) perspective(calc(var(--orb-size) * 4)) rotateX(76deg);
+}
+.void-orb__ring--front .void-orb__disk {
+  /* only the half of the disk that is in front of the sphere */
+  clip-path: inset(50% 0 0 0);
+}
+.void-orb__ring--back .void-orb__disk {
+  clip-path: inset(0 0 50% 0);
+}
+.void-orb__disk-spin {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background:
+    radial-gradient(circle, transparent 47%, rgba(183, 173, 255, 0.95) 49%, rgba(139, 124, 255, 0.55) 54%, rgba(75, 61, 196, 0.25) 62%, transparent 70%),
+    conic-gradient(from 0deg, rgba(255, 255, 255, 0.9), rgba(139, 124, 255, 0.1) 25%, rgba(183, 173, 255, 0.8) 50%, rgba(75, 61, 196, 0.1) 75%, rgba(255, 255, 255, 0.9));
+  -webkit-mask: radial-gradient(circle, transparent 46%, #000 48%, #000 66%, transparent 71%);
+  mask: radial-gradient(circle, transparent 46%, #000 48%, #000 66%, transparent 71%);
+  animation: void-orb-spin 9s linear infinite;
+  will-change: transform;
+}
+
+/* The sphere itself */
+.void-orb__sphere {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  overflow: hidden;
+  z-index: 2;
+  background:
+    radial-gradient(circle closest-side at 47% 45%, #030306 0%, #07060f 50%, #1b1740 70%, #4b3dc4 86%, #8b7cff 96%, #c9c1ff 100%);
+  box-shadow:
+    0 0 calc(var(--orb-size) * 0.18) rgba(111, 92, 246, 0.55),
+    inset 0 0 calc(var(--orb-size) * 0.08) rgba(0, 0, 0, 0.6);
+  -webkit-mask-image: -webkit-radial-gradient(white, black); /* keeps overflow clipping on Safari */
+}
+
+/* Surface "weather": soft bands that drift sideways, so the ball looks like it is rotating */
+.void-orb__bands {
+  position: absolute;
+  top: -10%;
+  bottom: -10%;
+  left: 0;
+  width: 200%;
+  background: repeating-linear-gradient(
+    100deg,
+    rgba(139, 124, 255, 0) 0%,
+    rgba(139, 124, 255, 0.28) 6%,
+    rgba(75, 61, 196, 0) 12%,
+    rgba(0, 0, 0, 0.35) 19%,
+    rgba(139, 124, 255, 0) 25%
+  );
+  animation: void-orb-drift 12s linear infinite;
+  mix-blend-mode: screen;
+  opacity: 0.7;
+  will-change: transform;
+}
+
+/* A band of light that sweeps across the surface */
+.void-orb__sweep {
+  position: absolute;
+  inset: -30%;
+  background: linear-gradient(115deg, transparent 38%, rgba(201, 193, 255, 0.30) 48%, rgba(255, 255, 255, 0.0) 58%);
+  animation: void-orb-sweep 6s ease-in-out infinite;
+  mix-blend-mode: screen;
+  will-change: transform;
+}
+
+/* Fixed 3D shading: bright top-left, dark edge bottom-right */
+.void-orb__shade {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background:
+    radial-gradient(ellipse 34% 22% at 34% 24%, rgba(230, 226, 255, 0.55) 0%, rgba(183, 173, 255, 0.18) 45%, rgba(255, 255, 255, 0) 100%);
+}
+
+/* The black-hole core */
+.void-orb__core {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 40%;
+  height: 40%;
+  transform: translate(-50%, -50%);
+  border-radius: 9999px;
+  background: radial-gradient(circle closest-side, #000 0%, #000 72%, rgba(139, 124, 255, 0.55) 86%, rgba(139, 124, 255, 0) 100%);
+}
+
+@keyframes void-orb-pulse {
+  0%, 100% { transform: scale(0.94); opacity: 0.75; }
+  50% { transform: scale(1.06); opacity: 1; }
+}
+@keyframes void-orb-spin {
+  to { transform: rotate(360deg); }
+}
+@keyframes void-orb-drift {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+@keyframes void-orb-sweep {
+  0% { transform: translateX(-45%); }
+  55%, 100% { transform: translateX(45%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .void-orb__halo,
+  .void-orb__disk-spin,
+  .void-orb__bands,
+  .void-orb__sweep {
+    animation: none;
+  }
+  .void-orb__sweep {
+    transform: translateX(0);
+    opacity: 0.6;
+  }
+}
+
+/* Small static version used in headers and as the assistant avatar */
+.void-orb-mini {
+  border-radius: 9999px;
+  background:
+    radial-gradient(circle at 50% 50%, #050508 0 34%, rgba(139, 124, 255, 0.9) 40%, transparent 46%),
+    radial-gradient(circle at 34% 30%, #b7adff 0%, #8b7cff 22%, #4b3dc4 55%, #1b1740 85%);
+  box-shadow: 0 0 18px rgba(111, 92, 246, 0.5);
+  flex-shrink: 0;
+}

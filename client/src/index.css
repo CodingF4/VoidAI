@@ -2,60 +2,91 @@
 @tailwind components;
 @tailwind utilities;
 
+/*
+  VOID CHAT theme. These override the variables the shadcn theme plugin injects
+  (html:root beats :root/.dark), so every shadcn component picks up the void look.
+  The site is dark-only.
+*/
 @layer base {
+  html:root,
+  html.dark,
+  html.light {
+    color-scheme: dark;
+    --background: 240 20% 4%;        /* #08080C */
+    --foreground: 240 20% 94%;       /* #ECECF3 */
+    --card: 240 20% 6%;              /* #0C0C12 */
+    --card-foreground: 240 20% 94%;
+    --popover: 240 21% 8%;           /* #11111A */
+    --popover-foreground: 240 20% 94%;
+    --primary: 248 90% 66%;          /* #6F5CF6 */
+    --primary-foreground: 0 0% 100%;
+    --secondary: 240 18% 12%;        /* #181823 */
+    --secondary-foreground: 240 20% 94%;
+    --muted: 240 18% 12%;
+    --muted-foreground: 240 10% 53%; /* #7C7C92 */
+    --accent: 240 17% 16%;           /* #222230 */
+    --accent-foreground: 240 20% 94%;
+    --destructive: 0 91% 71%;        /* #F87171 */
+    --destructive-foreground: 0 0% 100%;
+    --border: 240 17% 16%;           /* #222230 */
+    --input: 240 16% 21%;            /* #2E2E40 */
+    --ring: 248 100% 74%;            /* #8B7CFF */
+    --radius: 0.75rem;
+  }
+
   * {
     @apply border-border;
   }
 
+  html,
   body {
-    @apply font-sans antialiased bg-background text-foreground;
+    @apply bg-void-900 text-ink;
   }
 
-  /* Mobile-specific font size adjustments */
-  @media (max-width: 640px) {
-    html {
-      font-size: 14px; /* Base font size for mobile */
-    }
-
-    h1 {
-      font-size: 1.5rem; /* 21px */
-    }
-
-    h2 {
-      font-size: 1.125rem; /* 15.75px */
-    }
-
-    h3 {
-      font-size: 1rem; /* 14px */
-    }
-
-    p, div, span {
-      font-size: 0.875rem; /* 12.25px */
-    }
-
-    .text-lg {
-      font-size: 0.9375rem; /* 13.125px */
-    }
-
-    .message-text {
-      font-size: 0.875rem !important; /* Force 12.25px for message text */
-    }
+  body {
+    @apply font-sans antialiased;
+    -webkit-tap-highlight-color: transparent;
   }
 }
 
-/* Add smooth theme transition */
-:root {
-  --transition-duration: 200ms;
+@layer components {
+  /* Soft violet glow at the top of a page */
+  .bg-void-glow {
+    background: radial-gradient(60% 40% at 50% 0%, rgba(111, 92, 246, 0.22), transparent 70%), #08080c;
+  }
+
+  /* Blinking cursor at the end of a message that is still being written */
+  .stream-cursor {
+    display: inline-block;
+    width: 8px;
+    height: 1.1em;
+    margin-left: 2px;
+    vertical-align: text-bottom;
+    border-radius: 2px;
+    background: #8b7cff;
+    animation: stream-blink 1s steps(2, start) infinite;
+  }
+
+  .scrollbar-thin {
+    scrollbar-width: thin;
+    scrollbar-color: #2e2e40 transparent;
+  }
 }
 
-.dark,
-.light {
-  transition: background-color var(--transition-duration) ease-in-out,
-              color var(--transition-duration) ease-in-out,
-              border-color var(--transition-duration) ease-in-out;
+@keyframes stream-blink {
+  to {
+    visibility: hidden;
+  }
 }
 
-* {
-  transition: background-color var(--transition-duration) ease-in-out,
-              border-color var(--transition-duration) ease-in-out;
+@media (prefers-reduced-motion: reduce) {
+  .stream-cursor {
+    animation: none;
+  }
+}
+
+@layer components {
+  .input-void {
+    @apply w-full rounded-xl border border-void-500 bg-void-800 px-4 py-3.5 text-[16px] text-ink placeholder:text-ink-mute transition-colors focus:border-glow focus:outline-none;
+  }
 }

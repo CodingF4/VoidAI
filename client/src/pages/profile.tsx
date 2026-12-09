@@ -8,7 +8,6 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { ThemeToggle } from "@/components/theme-toggle";
 import { Loader2, LogOut, Shield } from "lucide-react";
 import { Separator } from "@/components/ui/separator";
 import { Badge } from "@/components/ui/badge";
@@ -27,7 +26,7 @@ export default function ProfilePage() {
   }
 
   return (
-    <div className="container mx-auto p-4 min-h-screen">
+    <div className="bg-void-glow min-h-[100dvh] px-4 py-6">
       <div className="mx-auto w-full max-w-xl">
         <div className="relative mt-4 sm:mt-8">
           <Card>
@@ -37,7 +36,6 @@ export default function ProfilePage() {
                   <CardTitle className="text-2xl">Profile</CardTitle>
                   <CardDescription>Manage your account settings</CardDescription>
                 </div>
-                <ThemeToggle />
               </div>
             </CardHeader>
             <CardContent className="space-y-6">
@@ -71,7 +69,7 @@ export default function ProfilePage() {
                 {user.isGuest && (
                   <p className="text-sm text-muted-foreground">
                     You are using a guest account. Everything in VOID CHAT is free, and you can{" "}
-                    <a className="underline" href="/auth">create an account</a> any time.
+                    <a className="underline" href="/auth?tab=register">create an account</a> any time.
                   </p>
                 )}
                 {user.isAdmin && (

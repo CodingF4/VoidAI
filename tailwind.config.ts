@@ -10,7 +10,28 @@ export default {
         md: "calc(var(--radius) - 2px)",
         sm: "calc(var(--radius) - 4px)",
       },
+      fontFamily: {
+        sans: ["Inter", "ui-sans-serif", "system-ui", "-apple-system", "sans-serif"],
+        mono: ["JetBrains Mono", "ui-monospace", "monospace"],
+      },
       colors: {
+        // VOID CHAT palette (see design-spec): near-black surfaces, soft ink text, one violet accent
+        void: {
+          950: "#050508",
+          900: "#08080C",
+          850: "#0C0C12",
+          800: "#11111A",
+          700: "#181823",
+          600: "#222230",
+          500: "#2E2E40",
+        },
+        ink: { DEFAULT: "#ECECF3", soft: "#B4B4C6", mute: "#7C7C92" },
+        glow: {
+          DEFAULT: "#8B7CFF",
+          strong: "#6F5CF6",
+          deep: "#4B3DC4",
+          soft: "rgba(139,124,255,0.14)",
+        },
         background: "hsl(var(--background))",
         foreground: "hsl(var(--foreground))",
         card: {
@@ -62,7 +83,11 @@ export default {
           ring: "hsl(var(--sidebar-ring))",
         },
       },
+      boxShadow: {
+        glow: "0 0 0 1px rgba(139,124,255,.35), 0 8px 40px -8px rgba(111,92,246,.55)",
+      },
       keyframes: {
+        "fade-up": { from: { opacity: "0", transform: "translateY(8px)" }, to: { opacity: "1", transform: "translateY(0)" } },
         "accordion-down": {
           from: {
             height: "0",
@@ -81,6 +106,7 @@ export default {
         },
       },
       animation: {
+        "fade-up": "fade-up 0.2s ease-out",
         "accordion-down": "accordion-down 0.2s ease-out",
         "accordion-up": "accordion-up 0.2s ease-out",
       },

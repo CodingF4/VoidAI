@@ -56,6 +56,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return res.json();
     },
     onSuccess: (user: SelectUser) => {
+      // A different person may be signing in: drop the previous person's chats from memory.
+      queryClient.removeQueries({ queryKey: ["/api/conversations"] });
       queryClient.setQueryData(["/api/user"], user);
       toast({
         title: "Success",
@@ -81,12 +83,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return res.json();
     },
     onSuccess: (user: SelectUser) => {
+      // A different person may be signing in: drop the previous person's chats from memory.
+      queryClient.removeQueries({ queryKey: ["/api/conversations"] });
       queryClient.setQueryData(["/api/user"], user);
-      toast({
-        title: "Welcome",
-        description: "Logged in as guest",
-        duration: 2000,
-      });
     },
     onError: (error: Error) => {
       toast({
@@ -107,6 +106,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return res.json();
     },
     onSuccess: (user: SelectUser) => {
+      // A different person may be signing in: drop the previous person's chats from memory.
+      queryClient.removeQueries({ queryKey: ["/api/conversations"] });
       queryClient.setQueryData(["/api/user"], user);
       queryClient.invalidateQueries({ queryKey: ["/api/user"] });
       toast({
@@ -135,6 +136,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return res.json();
     },
     onSuccess: (user: SelectUser) => {
+      // A different person may be signing in: drop the previous person's chats from memory.
+      queryClient.removeQueries({ queryKey: ["/api/conversations"] });
       queryClient.setQueryData(["/api/user"], user);
       toast({
         title: "Success",
@@ -162,6 +165,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return res.json();
     },
     onSuccess: (user: SelectUser) => {
+      // A different person may be signing in: drop the previous person's chats from memory.
+      queryClient.removeQueries({ queryKey: ["/api/conversations"] });
       queryClient.setQueryData(["/api/user"], user);
       toast({
         title: "Success",
@@ -186,6 +191,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     },
     onSuccess: () => {
+      // A different person may be signing in: drop the previous person's chats from memory.
+      queryClient.removeQueries({ queryKey: ["/api/conversations"] });
       queryClient.setQueryData(["/api/user"], null);
       queryClient.invalidateQueries({ queryKey: ["/api/user"] });
       toast({

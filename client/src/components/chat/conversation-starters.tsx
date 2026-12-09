@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Loader2, Sparkles } from "lucide-react";
 
@@ -19,14 +18,14 @@ export function ConversationStarters({ onSelect }: { onSelect: (text: string) =>
 
   if (!showSuggestions) {
     return (
-      <Button
-        variant="ghost"
-        className="w-full flex gap-2 items-center justify-center py-8 rounded-lg border-2 border-dashed"
+      <button
+        type="button"
+        className="mx-auto flex items-center justify-center gap-2 rounded-full border border-void-500 bg-void-800 px-5 py-3 text-[15px] font-medium text-ink-soft transition hover:border-glow/50 hover:text-ink"
         onClick={() => setShowSuggestions(true)}
       >
-        <Sparkles className="h-5 w-5" />
-        Get conversation starters
-      </Button>
+        <Sparkles className="h-4 w-4 text-glow" />
+        Give me some ideas
+      </button>
     );
   }
 
@@ -39,17 +38,17 @@ export function ConversationStarters({ onSelect }: { onSelect: (text: string) =>
   }
 
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-4">
+    <div className="grid grid-cols-1 gap-3 text-left md:grid-cols-2">
       {suggestions.map((suggestion, index) => (
         <Card
           key={index}
-          className="p-3 cursor-pointer hover:bg-accent transition-colors"
+          className="cursor-pointer rounded-2xl border-void-600 bg-void-800 p-4 text-left transition-colors hover:border-glow/40 hover:bg-void-700"
           onClick={() => {
             onSelect(suggestion.text);
             setShowSuggestions(false);
           }}
         >
-          <p className="text-sm">{suggestion.text}</p>
+          <p className="text-[15px] leading-snug text-ink">{suggestion.text}</p>
           <span className="text-xs text-muted-foreground mt-1 block">
             {suggestion.category}
           </span>
