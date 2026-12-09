@@ -1,5 +1,4 @@
 import { GoogleGenerativeAI } from "@google/generative-ai";
-import fs from "fs/promises";
 
 const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
 
@@ -54,6 +53,30 @@ function toGeminiContents(messages: ChatMessage[]): Array<{ role: "user" | "mode
   return contents;
 }
 
+const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
+
+/**
+ * Gemini sometimes answers "503 high demand" (or 429/500) for a moment. Try again a couple of times
+ * before giving up, so a short hiccup doesn't turn into an error for the person chatting.
+ */
+async function generateWithRetry(
+  model: ReturnType<GoogleGenerativeAI["getGenerativeModel"]>,
+  request: Parameters<ReturnType<GoogleGenerativeAI["getGenerativeModel"]>["generateContent"]>[0],
+) {
+  const delays = [600, 1500];
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await model.generateContent(request);
+    } catch (error: any) {
+      const status = Number(error?.status);
+      const retryable = RETRYABLE_STATUS.has(status) || (!status && /fetch failed|network|ECONNRESET|ETIMEDOUT/i.test(String(error?.message)));
+      if (attempt >= delays.length || !retryable) throw error;
+      console.warn(`Gemini call failed (${status || error?.message}), retrying (attempt ${attempt + 1})`);
+      await new Promise((resolve) => setTimeout(resolve, delays[attempt]));
+    }
+  }
+}
+
 function getGenerativeModel(options?: { systemInstruction?: string; json?: boolean; maxOutputTokens?: number; temperature?: number }) {
   const genAI = getClient();
   return genAI.getGenerativeModel({
@@ -79,7 +102,7 @@ export async function generateResponse(messages: ChatMessage[]): Promise<string>
     if (!contents.length) {
       return "Hello! How can I help you today?";
     }
-    const result = await model.generateContent({ contents });
+    const result = await generateWithRetry(model, { contents });
     const candidate = result.response.candidates?.[0];
     const finishReason = candidate?.finishReason;
     let text = "";
@@ -121,17 +144,21 @@ export async function generateSummary(messages: ChatMessage[]): Promise<{
         "You are an expert at summarizing conversations. Analyze the following conversation and provide a concise summary and key insights. Format your response as JSON with 'summary' and 'keyInsights' fields. The summary should be a paragraph, and keyInsights should be an array of short, important points.",
       json: true,
       temperature: 0.7,
-      maxOutputTokens: 1024,
+      maxOutputTokens: 2048,
     });
-    const result = await model.generateContent(JSON.stringify(messages));
-    const parsed = JSON.parse(result.response.text() || "{}");
+    const result = await generateWithRetry(model, JSON.stringify(messages));
+    // Be forgiving if the model wraps its JSON in a code fence.
+    const raw = (result.response.text() || "{}").trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
+    const parsed = JSON.parse(raw);
+    const insights = Array.isArray(parsed.keyInsights) ? parsed.keyInsights.filter((x: unknown) => typeof x === "string") : [];
     return {
-      summary: parsed.summary || "Could not generate summary.",
-      keyInsights: parsed.keyInsights || [],
+      summary: typeof parsed.summary === "string" && parsed.summary ? parsed.summary : "Could not generate summary.",
+      keyInsights: insights,
     };
   } catch (error: any) {
+    // The real cause is logged here; the person sees a short, safe message (with a retry button).
     console.error("Gemini Summary API error:", error);
-    throw new Error(`Failed to generate conversation summary. Error: ${error.message}`);
+    throw new AIServiceError("The summary isn't available right now. Please try again in a moment.");
   }
 }
 
@@ -155,7 +182,7 @@ export async function generateSuggestions(): Promise<Array<{ text: string; categ
       temperature: 0.8,
       maxOutputTokens: 1024,
     });
-    const result = await model.generateContent("Generate 4 engaging conversation starters.");
+    const result = await generateWithRetry(model, "Generate 4 engaging conversation starters.");
     const parsed = JSON.parse(result.response.text() || "{}");
     if (!parsed.suggestions || !Array.isArray(parsed.suggestions)) {
       return fallback;
@@ -195,7 +222,7 @@ export async function analyzeTopicConnections(messages: ChatMessage[]): Promise<
       temperature: 0.7,
       maxOutputTokens: 1024,
     });
-    const result = await model.generateContent(JSON.stringify(messages));
+    const result = await generateWithRetry(model, JSON.stringify(messages));
     const parsed = JSON.parse(result.response.text() || "{}");
     if (!parsed.topics || !parsed.connections) {
       return { topics: [], connections: [] };
@@ -245,7 +272,7 @@ export async function analyzeTrends(messages: ChatMessage[]): Promise<{
       temperature: 0.7,
       maxOutputTokens: 1024,
     });
-    const result = await model.generateContent(JSON.stringify(messages));
+    const result = await generateWithRetry(model, JSON.stringify(messages));
     const parsed = JSON.parse(result.response.text() || "{}");
     return {
       topicTrends: parsed.topicTrends
@@ -263,116 +290,53 @@ export async function analyzeTrends(messages: ChatMessage[]): Promise<{
   }
 }
 
-export async function processFileWithAI(filePath: string, fileType: string, userQuery: string): Promise<string> {
+export type FileForAI = { data: Buffer; mimeType: string; filename?: string };
+
+/** Longest text file we send to the model (characters). */
+const MAX_TEXT_CHARS = 24000;
+
+/**
+ * Ask Gemini about an uploaded file. Images and PDFs are sent as-is (inline data); text files are
+ * sent as text. The file comes from the database, never from the server's disk.
+ */
+export async function processFileWithAI(file: FileForAI, userQuery: string): Promise<string> {
+  const { data, mimeType } = file;
   try {
-    console.log(`Processing file: ${filePath} (${fileType}) with query: ${userQuery}`);
-    if (fileType.startsWith("image/")) {
-      return await analyzeImageFile(filePath, fileType, userQuery);
+    console.log(`Processing file (${mimeType}, ${data.length} bytes) with query: ${userQuery}`);
+    if (mimeType.startsWith("image/") || mimeType === "application/pdf") {
+      const isPdf = mimeType === "application/pdf";
+      const model = getGenerativeModel({
+        systemInstruction: isPdf
+          ? "You are an expert at analyzing documents. Provide helpful insights and answer questions about the document content."
+          : "You are an expert at analyzing images. Provide detailed and helpful information about the image.",
+        maxOutputTokens: 1500,
+        temperature: 0.7,
+      });
+      const fallbackQuery = isPdf ? "Summarize the key points of this document." : "Analyze this image and describe what you see in detail.";
+      const result = await generateWithRetry(model, [
+        { text: userQuery || fallbackQuery },
+        { inlineData: { mimeType, data: data.toString("base64") } },
+      ]);
+      return result.response.text() || "I couldn't analyze this file properly.";
     }
-    if (fileType === "application/pdf") {
-      return await analyzePdfFile(filePath, userQuery);
+    if (mimeType.startsWith("text/")) {
+      const text = data.toString("utf8");
+      const content = text.length > MAX_TEXT_CHARS ? text.slice(0, MAX_TEXT_CHARS) + "\n\n[Content truncated due to length...]" : text;
+      const model = getGenerativeModel({
+        systemInstruction:
+          "You are an expert at analyzing text documents. Provide helpful insights and answer questions about the document content.",
+        maxOutputTokens: 1500,
+        temperature: 0.7,
+      });
+      const result = await generateWithRetry(
+        model,
+        `${userQuery || "Analyze this text document and summarize the key points."}\n\nDocument content:\n${content}`,
+      );
+      return result.response.text() || "I couldn't analyze this text file properly.";
     }
-    if (
-      fileType === "application/msword" ||
-      fileType === "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-    ) {
-      return await analyzeDocumentFile(filePath, userQuery);
-    }
-    if (fileType === "text/plain") {
-      return await analyzeTextFile(filePath, userQuery);
-    }
-    throw new Error(`Unsupported file type: ${fileType}`);
+    throw new Error(`Unsupported file type: ${mimeType}`);
   } catch (error: any) {
     console.error("File processing error:", error);
     throw new Error(`Failed to process file: ${error.message}`);
-  }
-}
-
-async function analyzeImageFile(filePath: string, fileType: string, userQuery: string): Promise<string> {
-  try {
-    await fs.access(filePath);
-    const imageBuffer = await fs.readFile(filePath);
-    const base64Image = imageBuffer.toString("base64");
-    const mimeType = fileType || "image/jpeg";
-
-    const model = getGenerativeModel({
-      systemInstruction: "You are an expert at analyzing images. Provide detailed and helpful information about the image.",
-      maxOutputTokens: 1000,
-      temperature: 0.7,
-    });
-
-    const result = await model.generateContent([
-      { text: userQuery || "Analyze this image and describe what you see in detail." },
-      { inlineData: { mimeType, data: base64Image } },
-    ]);
-
-    return result.response.text() || "I couldn't analyze this image properly.";
-  } catch (error: any) {
-    console.error("Image analysis error:", error);
-    throw new Error(`Failed to analyze image: ${error.message}`);
-  }
-}
-
-async function analyzeTextFile(filePath: string, userQuery: string): Promise<string> {
-  try {
-    await fs.access(filePath);
-    const textContent = await fs.readFile(filePath, "utf8");
-    const maxLength = 24000;
-    const truncatedContent =
-      textContent.length > maxLength
-        ? textContent.slice(0, maxLength) + "\n\n[Content truncated due to length...]"
-        : textContent;
-
-    const model = getGenerativeModel({
-      systemInstruction:
-        "You are an expert at analyzing text documents. Provide helpful insights and answer questions about the document content.",
-      maxOutputTokens: 1000,
-      temperature: 0.7,
-    });
-
-    const result = await model.generateContent(
-      `${userQuery || "Analyze this text document and summarize the key points."}\n\nDocument content:\n${truncatedContent}`,
-    );
-    return result.response.text() || "I couldn't analyze this text file properly.";
-  } catch (error: any) {
-    // Binary files (such as some PDFs) may fail a UTF-8 read. Fall back to a clear message.
-    try {
-      const binaryContent = await fs.readFile(filePath);
-      return `I was unable to read this file as text. It appears to be a binary file (possibly PDF) with a size of ${binaryContent.length} bytes. To analyze PDF content properly, we would need a specialized PDF parser library.`;
-    } catch {
-      console.error("Text analysis error:", error);
-      throw new Error(`Failed to analyze text: ${error.message}`);
-    }
-  }
-}
-
-async function analyzeDocumentFile(filePath: string, userQuery: string): Promise<string> {
-  try {
-    await fs.access(filePath);
-    return await analyzeTextFile(filePath, userQuery || "Analyze this document and summarize the key points.");
-  } catch (error: any) {
-    console.error("Document analysis error:", error);
-    throw new Error(`Failed to analyze document: ${error.message}`);
-  }
-}
-
-async function analyzePdfFile(filePath: string, userQuery: string): Promise<string> {
-  try {
-    const pdfBuffer = await fs.readFile(filePath);
-    const model = getGenerativeModel({
-      systemInstruction:
-        "You are an expert at analyzing documents. Provide helpful insights and answer questions about the document content.",
-      maxOutputTokens: 1024,
-      temperature: 0.7,
-    });
-    // Gemini can read PDFs directly, so we send the real file instead of guessing at its text.
-    const result = await model.generateContent([
-      { text: userQuery || "Summarize the key points of this document." },
-      { inlineData: { mimeType: "application/pdf", data: pdfBuffer.toString("base64") } },
-    ]);
-    return result.response.text() || "I couldn't analyze this PDF properly.";
-  } catch (error: any) {
-    console.error("PDF analysis error:", error);
-    throw new Error(`Failed to analyze PDF: ${error.message}`);
   }
 }

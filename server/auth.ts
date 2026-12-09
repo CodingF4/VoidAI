@@ -143,7 +143,9 @@ export function setupAuth(app: Express) {
   });
 
   app.get("/api/user", (req, res) => {
-    if (!req.isAuthenticated()) return res.status(401).json({ message: "Not authenticated" });
+    // Signed out is a normal answer, not an error: reply 200 with null so the browser console stays clean.
+    res.setHeader("Cache-Control", "no-store");
+    if (!req.isAuthenticated()) return res.json(null);
     res.json(publicUser(req.user!));
   });
 }

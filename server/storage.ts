@@ -1,4 +1,4 @@
-import { DEFAULT_CONVERSATION_TITLE, type Conversation, type Message, type InsertMessage, type User, type InsertUser, type Preference, type InsertPreference } from "@shared/schema";
+import { DEFAULT_CONVERSATION_TITLE, type Upload, type InsertUpload, type Conversation, type Message, type InsertMessage, type User, type InsertUser, type Preference, type InsertPreference } from "@shared/schema";
 import { titleFromMessage } from "./conversation-utils";
 import { hasDatabase } from "./db";
 import { DbStorage } from "./db-storage";
@@ -28,6 +28,12 @@ export interface IStorage {
   getDefaultConversation(userId: number): Promise<Conversation>;
   getUserPreferences(userId: number): Promise<Preference>;
   updateUserPreferences(userId: number, preferences: InsertPreference): Promise<Preference>;
+  // Uploaded files (bytes are stored in Postgres, or in memory without a database).
+  createUpload(upload: InsertUpload): Promise<Upload>;
+  /** The file, only if it belongs to this user. */
+  getUpload(userId: number, id: string): Promise<Upload | undefined>;
+  /** Housekeeping: delete uploads older than `olderThan`, and keep only this user's newest `keepNewest`. */
+  pruneUploads(userId: number, olderThan: Date, keepNewest: number): Promise<void>;
   sessionStore: session.Store;
 }
 
@@ -36,6 +42,7 @@ export class MemStorage implements IStorage {
   private conversations: Map<number, Conversation>;
   private users: Map<number, User>;
   private preferences: Map<number, Preference>;
+  private uploads: Map<string, Upload> = new Map();
   currentId: number;
   sessionStore: session.Store;
 
@@ -243,6 +250,29 @@ export class MemStorage implements IStorage {
 
     this.preferences.set(userId, updatedPrefs);
     return updatedPrefs;
+  }
+
+  async createUpload(upload: InsertUpload): Promise<Upload> {
+    const row: Upload = { ...upload, createdAt: upload.createdAt ?? new Date() };
+    this.uploads.set(row.id, row);
+    return row;
+  }
+
+  async getUpload(userId: number, id: string): Promise<Upload | undefined> {
+    const row = this.uploads.get(id);
+    return row && row.userId === userId ? row : undefined;
+  }
+
+  async pruneUploads(userId: number, olderThan: Date, keepNewest: number): Promise<void> {
+    const mine = Array.from(this.uploads.values()).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+    let kept = 0;
+    for (const row of mine) {
+      if (row.createdAt < olderThan) {
+        this.uploads.delete(row.id);
+      } else if (row.userId === userId && ++kept > keepNewest) {
+        this.uploads.delete(row.id);
+      }
+    }
   }
 }
 

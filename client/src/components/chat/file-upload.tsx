@@ -42,12 +42,12 @@ export function FileUpload({ onFileSelect }: FileUploadProps) {
   };
 
   const validateAndProcessFile = (file: File) => {
-    // 10MB size limit
-    const maxSize = 10 * 1024 * 1024;
+    // 4MB size limit (the most a Vercel function accepts)
+    const maxSize = 4 * 1024 * 1024;
     if (file.size > maxSize) {
       toast({
         title: "File too large",
-        description: "Please select a file smaller than 10MB",
+        description: "Please select a file smaller than 4MB",
         variant: "destructive",
       });
       return;
@@ -71,7 +71,7 @@ export function FileUpload({ onFileSelect }: FileUploadProps) {
         ref={fileInputRef}
         onChange={handleFileInput}
         className="hidden"
-        accept="image/*,.pdf,.doc,.docx,.txt"
+        accept="image/png,image/jpeg,image/gif,image/webp,.pdf,.txt,.md,.csv"
       />
       <Button
         variant="ghost"
@@ -82,7 +82,7 @@ export function FileUpload({ onFileSelect }: FileUploadProps) {
         <div className="text-center">
           <p className="font-medium">Click to upload or drag and drop</p>
           <p className="text-sm text-muted-foreground">
-            Images, PDFs, and documents up to 10MB
+            Images, PDFs, and text files up to 4MB
           </p>
         </div>
       </Button>

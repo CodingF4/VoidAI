@@ -22,10 +22,24 @@ interface ConversationSummaryProps {
   conversationId?: number | null;
 }
 
+/** Shown when there is no summary: says why (the server's message when it failed) and offers a retry. */
+function SummaryUnavailable({ isError, message, onRetry }: { isError: boolean; message?: string; onRetry: () => void }) {
+  return (
+    <div className="text-center text-muted-foreground space-y-3 px-4">
+      <p>{isError ? message || "The summary couldn't be loaded." : "No conversation summary available"}</p>
+      {isError && (
+        <Button variant="outline" size="sm" onClick={onRetry}>
+          Try again
+        </Button>
+      )}
+    </div>
+  );
+}
+
 export function ConversationSummary({ expanded = false, conversationId }: ConversationSummaryProps) {
   const [isOpen, setIsOpen] = useState(false);
 
-  const { data: summary, isLoading, refetch } = useQuery<SummaryResponse>({
+  const { data: summary, isLoading, isError, error, refetch } = useQuery<SummaryResponse>({
     queryKey: [conversationId ? `/api/summary?conversationId=${conversationId}` : "/api/summary"],
     enabled: expanded, // Auto-fetch when expanded in sidebar
   });
@@ -46,11 +60,7 @@ export function ConversationSummary({ expanded = false, conversationId }: Conver
     }
 
     if (!summary) {
-      return (
-        <div className="text-center text-muted-foreground">
-          No conversation summary available
-        </div>
-      );
+      return <SummaryUnavailable isError={isError} message={error?.message} onRetry={() => refetch()} />;
     }
 
     return (
@@ -116,9 +126,7 @@ export function ConversationSummary({ expanded = false, conversationId }: Conver
               </div>
             </div>
           ) : (
-            <div className="text-center text-muted-foreground">
-              No conversation summary available
-            </div>
+            <SummaryUnavailable isError={isError} message={error?.message} onRetry={() => refetch()} />
           )}
         </ScrollArea>
       </SheetContent>

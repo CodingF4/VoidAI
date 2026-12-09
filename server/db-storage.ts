@@ -1,10 +1,11 @@
-import { and, asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, lt, notInArray } from "drizzle-orm";
 import session from "express-session";
 import connectPgSimple from "connect-pg-simple";
 import {
   conversations,
   messages,
   preferences,
+  uploads,
   users,
   DEFAULT_CONVERSATION_TITLE,
   type Conversation,
@@ -12,7 +13,9 @@ import {
   type InsertPreference,
   type InsertUser,
   type Message,
+  type InsertUpload,
   type Preference,
+  type Upload,
   type User,
 } from "@shared/schema";
 import { getDb, getPool, isTransientDbError } from "./db";
@@ -120,6 +123,29 @@ export class DbStorage implements IStorage {
       await tx.update(conversations).set({ title, updatedAt: now }).where(eq(conversations.id, conversationId));
       return message;
     });
+  }
+
+  async createUpload(upload: InsertUpload): Promise<Upload> {
+    const [row] = await this.db.insert(uploads).values(upload).returning();
+    return row;
+  }
+
+  async getUpload(userId: number, id: string): Promise<Upload | undefined> {
+    const [row] = await this.db.select().from(uploads).where(and(eq(uploads.id, id), eq(uploads.userId, userId))).limit(1);
+    return row;
+  }
+
+  async pruneUploads(userId: number, olderThan: Date, keepNewest: number): Promise<void> {
+    // Everyone's expired files, then anything beyond this user's newest `keepNewest`.
+    await this.db.delete(uploads).where(lt(uploads.createdAt, olderThan));
+    const newest = await this.db
+      .select({ id: uploads.id })
+      .from(uploads)
+      .where(eq(uploads.userId, userId))
+      .orderBy(desc(uploads.createdAt), desc(uploads.id))
+      .limit(keepNewest);
+    if (newest.length < keepNewest) return;
+    await this.db.delete(uploads).where(and(eq(uploads.userId, userId), notInArray(uploads.id, newest.map((r) => r.id))));
   }
 
   async clearMessages(userId: number): Promise<void> {
