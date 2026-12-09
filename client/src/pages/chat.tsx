@@ -336,7 +336,9 @@ export default function Chat() {
                   value={inputValue}
                   onChange={setInputValue}
                   onSubmit={handleSubmit}
-                  onClear={clearMessages}
+                  onClear={() => {
+                    if (window.confirm("Clear this whole conversation? This can't be undone.")) clearMessages();
+                  }}
                   onShare={handleShare}
                   onFileSelect={handleFileSelect}
                   isLoading={isPending}

@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { Message } from "@shared/schema";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -9,6 +10,13 @@ interface MessageListProps {
 }
 
 export function MessageList({ messages, isLoading, isThinking }: MessageListProps) {
+  const bottomRef = useRef<HTMLDivElement>(null);
+
+  // Keep the newest message in view as the chat grows.
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [messages.length, isThinking]);
+
   if (isLoading) {
     return (
       <div className="flex-1 space-y-4">
@@ -32,7 +40,7 @@ export function MessageList({ messages, isLoading, isThinking }: MessageListProp
             <div
               className={`max-w-[80%] rounded-lg p-4 whitespace-pre-wrap ${
                 message.role === "assistant"
-                  ? "bg-muted text-muted-foreground"
+                  ? "bg-muted text-foreground"
                   : "bg-primary text-primary-foreground"
               }`}
               style={{
@@ -56,6 +64,7 @@ export function MessageList({ messages, isLoading, isThinking }: MessageListProp
             </div>
           </div>
         )}
+        <div ref={bottomRef} />
       </div>
     </ScrollArea>
   );

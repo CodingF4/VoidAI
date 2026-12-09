@@ -431,6 +431,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
         content: m.content
       }));
 
+      if (formattedMessages.length === 0) {
+        // Nothing to summarize yet: skip the AI call.
+        return res.json({ summary: "Start chatting and a summary will appear here.", keyInsights: [] });
+      }
+
       const summary = await generateSummary(formattedMessages);
       res.json(summary);
     } catch (error: any) {
