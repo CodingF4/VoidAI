@@ -1,4 +1,4 @@
-import { pgTable, text, serial, timestamp, integer, boolean } from "drizzle-orm/pg-core";
+import { pgTable, text, serial, timestamp, integer, boolean, index, varchar, json } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -19,22 +19,30 @@ export const conversations = pgTable("conversations", {
   title: text("title").default("New chat").notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
-});
+}, (table) => [index("conversations_user_updated_idx").on(table.userId, table.updatedAt)]);
 
 export const messages = pgTable("messages", {
   id: serial("id").primaryKey(),
   content: text("content").notNull(),
   role: text("role", { enum: ["user", "assistant"] }).notNull(),
   timestamp: timestamp("timestamp").defaultNow().notNull(),
-  userId: serial("user_id").references(() => users.id),
+  userId: integer("user_id").references(() => users.id).notNull(),
   // Which chat this message belongs to (null only for very old rows saved before multi-chat).
-  conversationId: integer("conversation_id").references(() => conversations.id),
-});
+  // Deleting a chat deletes its messages.
+  conversationId: integer("conversation_id").references(() => conversations.id, { onDelete: "cascade" }),
+}, (table) => [index("messages_conversation_idx").on(table.conversationId, table.timestamp)]);
+
+// Login sessions (used by connect-pg-simple, so logins survive across Vercel instances).
+export const sessions = pgTable("session", {
+  sid: varchar("sid").primaryKey(),
+  sess: json("sess").notNull(),
+  expire: timestamp("expire", { precision: 6 }).notNull(),
+}, (table) => [index("session_expire_idx").on(table.expire)]);
 
 // User preferences table
 export const preferences = pgTable("preferences", {
   id: serial("id").primaryKey(),
-  userId: integer("user_id").references(() => users.id).notNull(),
+  userId: integer("user_id").references(() => users.id).notNull().unique(),
   colorScheme: text("color_scheme", { enum: ["default", "professional", "vibrant"] }).default("default").notNull(),
   fontSize: text("font_size", { enum: ["small", "medium", "large"] }).default("medium").notNull(),
   spacing: text("spacing", { enum: ["compact", "comfortable", "spacious"] }).default("comfortable").notNull(),

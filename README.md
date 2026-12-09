@@ -7,6 +7,8 @@
 
 > **Heads up:** the demo keeps accounts and chats in server memory, so they can reset at any time. See [Known limitations](#known-limitations) and the [audit](docs/AUDIT.md).
 
+![VOID CHAT on a phone](docs/screenshots/void-chat-iphone-reply-with-normal-spacing.png)
+
 ## Features
 
 - Chat with **VOID**, an assistant powered by Google Gemini

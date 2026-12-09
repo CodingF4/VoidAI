@@ -111,7 +111,7 @@ export default function AuthPage() {
           </div>
           <p className="pt-5 text-center text-[14px] text-ink-mute md:text-left">
             New here?{" "}
-            <button type="button" onClick={() => openSheet("register")} className="font-medium text-glow hover:underline">
+            <button type="button" onClick={() => openSheet("register")} className="inline-flex min-h-11 items-center px-1 font-medium text-glow hover:underline">
               Create a free account
             </button>
             <span className="block text-[12px] md:inline md:text-[14px]">
@@ -225,7 +225,7 @@ function AuthSheet({
           <button
             type="button"
             onClick={onClose}
-            className="grid h-9 w-9 place-items-center rounded-full bg-void-700 text-ink-soft hover:text-ink"
+            className="grid h-11 w-11 place-items-center rounded-full bg-void-700 text-ink-soft hover:text-ink"
             aria-label="Close"
           >
             <X className="h-4 w-4" />
@@ -242,7 +242,7 @@ function AuthSheet({
                 role="tab"
                 aria-selected={tab === t}
                 onClick={() => onTab(t)}
-                className={cn("rounded-lg py-2.5 transition", tab === t ? "bg-void-600 text-ink" : "text-ink-mute hover:text-ink")}
+                className={cn("min-h-11 rounded-lg py-2.5 transition", tab === t ? "bg-void-600 text-ink" : "text-ink-mute hover:text-ink")}
               >
                 {t === "login" ? "Sign in" : "Create account"}
               </button>
@@ -275,7 +275,7 @@ function AuthSheet({
             </Field>
           )}
           {tab === "login" && (
-            <label className="flex items-center gap-3 text-[14px] text-ink-soft">
+            <label className="flex min-h-11 items-center gap-3 text-[14px] text-ink-soft">
               <input type="checkbox" {...form.register("rememberMe")} className="h-5 w-5 rounded accent-[#6F5CF6]" />
               Keep me signed in for 30 days
             </label>

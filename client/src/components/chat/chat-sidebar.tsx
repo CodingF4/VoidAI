@@ -102,7 +102,7 @@ export function ChatSidebar({
           <button
             type="button"
             onClick={onClose}
-            className="grid h-10 w-10 place-items-center rounded-full bg-void-700 text-ink-soft hover:text-ink"
+            className="grid h-11 w-11 place-items-center rounded-full bg-void-700 text-ink-soft hover:text-ink"
             aria-label="Close chats"
           >
             <X className="h-5 w-5" />
@@ -165,7 +165,7 @@ export function ChatSidebar({
                       onClick={() => onSelect(c.id)}
                       aria-current={active ? "page" : undefined}
                       className={cn(
-                        "flex w-full items-center rounded-xl border py-2.5 pl-3 pr-10 text-left text-[15px] transition-colors",
+                        "flex w-full items-center rounded-xl border py-2.5 pl-3 pr-11 text-left text-[15px] transition-colors",
                         active
                           ? "border-glow/30 bg-glow-soft text-ink"
                           : "border-transparent text-ink-soft hover:bg-void-700 hover:text-ink",
@@ -178,13 +178,13 @@ export function ChatSidebar({
                         <button
                           type="button"
                           className={cn(
-                            "absolute right-1.5 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-lg text-ink-mute hover:bg-void-600 hover:text-ink",
+                            "absolute right-0 top-1/2 grid h-11 w-11 -translate-y-1/2 place-items-center rounded-lg text-ink-mute hover:text-ink",
                             "md:opacity-0 md:group-hover:opacity-100 md:focus:opacity-100 md:data-[state=open]:opacity-100",
                             active && "md:opacity-100",
                           )}
                           aria-label={`Options for ${c.title}`}
                         >
-                          <MoreHorizontal className="h-4 w-4" />
+                          <span className="grid h-8 w-8 place-items-center rounded-lg hover:bg-void-600"><MoreHorizontal className="h-4 w-4" /></span>
                         </button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end" className="w-40">
@@ -226,21 +226,21 @@ export function ChatSidebar({
                 {user?.isGuest ? "Free, no account needed" : user?.isAdmin ? "Admin" : "Free account"}
               </div>
             </div>
-            <PersonalizationSettings />
+            <PersonalizationSettings triggerClassName="h-11 w-11" />
           </div>
           {user?.isGuest ? (
             <div className="mt-3 flex gap-2">
               <button
                 type="button"
                 onClick={onSignIn}
-                className="flex-1 rounded-lg border border-void-500 py-2 text-[13px] font-medium text-ink hover:bg-void-700"
+                className="flex-1 inline-flex items-center justify-center rounded-lg border border-void-500 min-h-11 text-[13px] font-medium text-ink hover:bg-void-700"
               >
                 Sign in
               </button>
               <button
                 type="button"
                 onClick={onSignUp}
-                className="flex-1 rounded-lg bg-void-600 py-2 text-[13px] font-medium text-ink hover:bg-void-500"
+                className="flex-1 inline-flex items-center justify-center rounded-lg bg-void-600 min-h-11 text-[13px] font-medium text-ink hover:bg-void-500"
               >
                 Sign up free
               </button>
@@ -249,14 +249,14 @@ export function ChatSidebar({
             <div className="mt-3 flex gap-2">
               <Link
                 href="/profile"
-                className="flex-1 rounded-lg border border-void-500 py-2 text-center text-[13px] font-medium text-ink hover:bg-void-700"
+                className="flex-1 inline-flex items-center justify-center rounded-lg border border-void-500 min-h-11 text-center text-[13px] font-medium text-ink hover:bg-void-700"
               >
                 Profile
               </Link>
               <button
                 type="button"
                 onClick={onSignOut}
-                className="flex-1 rounded-lg bg-void-600 py-2 text-[13px] font-medium text-ink hover:bg-void-500"
+                className="flex-1 inline-flex items-center justify-center rounded-lg bg-void-600 min-h-11 text-[13px] font-medium text-ink hover:bg-void-500"
               >
                 Sign out
               </button>

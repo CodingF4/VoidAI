@@ -118,7 +118,7 @@ export default function Chat() {
             : null,
         }),
       });
-      await throwIfResNotOk(res);
+      await throwIfResNotOk(res, true); // a send the person asked for
       const data: { aiMessage?: { id: number }; conversation?: Conversation } = await res.json();
 
       const targetId = data.conversation?.id ?? conversationId;
@@ -244,7 +244,7 @@ export default function Chat() {
       const formData = new FormData();
       formData.append("file", file);
       const response = await fetch("/api/upload", { method: "POST", body: formData, credentials: "include" });
-      await throwIfResNotOk(response);
+      await throwIfResNotOk(response, true);
       const data = await response.json();
       const withServerPath = new File([file], file.name, { type: file.type }) as File & {
         serverUrl?: string;

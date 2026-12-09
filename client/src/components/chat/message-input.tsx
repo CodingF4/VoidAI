@@ -51,7 +51,7 @@ export function MessageInput({
           </span>
           <button
             type="button"
-            className="grid h-8 w-8 place-items-center rounded-lg text-ink-mute hover:bg-void-700 hover:text-ink"
+            className="grid h-11 w-11 place-items-center rounded-lg text-ink-mute hover:bg-void-700 hover:text-ink"
             onClick={() => onFileSelect?.(null)}
             aria-label="Remove file"
           >
@@ -64,7 +64,7 @@ export function MessageInput({
           <DialogTrigger asChild>
             <button
               type="button"
-              className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-ink-soft hover:bg-void-700 hover:text-ink"
+              className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-ink-soft hover:bg-void-700 hover:text-ink"
               aria-label="Attach file"
             >
               <Paperclip className="h-5 w-5" />
@@ -103,7 +103,7 @@ export function MessageInput({
           <button
             type="button"
             onClick={onStop}
-            className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-ink text-void-900 transition hover:bg-white"
+            className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-ink text-void-900 transition hover:bg-white"
             aria-label="Stop"
           >
             <Square className="h-4 w-4 fill-current" />
@@ -113,7 +113,7 @@ export function MessageInput({
             type="submit"
             disabled={!canSend}
             className={cn(
-              "grid h-10 w-10 shrink-0 place-items-center rounded-full bg-glow-strong text-white transition",
+              "grid h-11 w-11 shrink-0 place-items-center rounded-full bg-glow-strong text-white transition",
               canSend ? "shadow-glow hover:bg-glow" : "opacity-40",
             )}
             aria-label="Send message"

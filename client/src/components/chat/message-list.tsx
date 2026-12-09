@@ -197,6 +197,17 @@ function AssistantBubble({
             remarkPlugins={[remarkGfm]}
             components={{
               a: ({ node: _node, ...props }) => <a {...props} target="_blank" rel="noopener noreferrer" />,
+              // Code blocks render as <pre><code>: put the box styling on the <pre> only,
+              // and drop the inline-code chip from the code inside it.
+              pre: ({ node: _node, ...props }) => <pre {...props} />,
+              code: ({ node: _node, className, children, ...props }) => {
+                const isBlock = /language-/.test(className || "") || String(children).includes("\n");
+                return (
+                  <code className={isBlock ? "void-md-codeblock" : className} {...props}>
+                    {children}
+                  </code>
+                );
+              },
             }}
           >
             {content.slice(0, shown)}
@@ -207,7 +218,7 @@ function AssistantBubble({
             <button
               type="button"
               onClick={copy}
-              className="grid h-8 w-8 place-items-center rounded-lg hover:bg-void-700 hover:text-ink"
+              className="grid h-11 w-11 place-items-center rounded-lg hover:bg-void-700 hover:text-ink"
               aria-label="Copy reply"
             >
               {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}

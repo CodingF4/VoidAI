@@ -1,4 +1,7 @@
 import { DEFAULT_CONVERSATION_TITLE, type Conversation, type Message, type InsertMessage, type User, type InsertUser, type Preference, type InsertPreference } from "@shared/schema";
+import { titleFromMessage } from "./conversation-utils";
+import { hasDatabase } from "./db";
+import { DbStorage } from "./db-storage";
 import session from "express-session";
 import createMemoryStore from "memorystore";
 
@@ -26,16 +29,6 @@ export interface IStorage {
   getUserPreferences(userId: number): Promise<Preference>;
   updateUserPreferences(userId: number, preferences: InsertPreference): Promise<Preference>;
   sessionStore: session.Store;
-}
-
-/** Chat title from the first user message: whitespace tidied, cut at ~40 characters. */
-export function titleFromMessage(content: string): string {
-  const text = content.replace(/\s+/g, " ").trim();
-  if (!text) return DEFAULT_CONVERSATION_TITLE;
-  if (text.length <= 40) return text;
-  const cut = text.slice(0, 40);
-  const lastSpace = cut.lastIndexOf(" ");
-  return `${(lastSpace > 20 ? cut.slice(0, lastSpace) : cut).replace(/[\s.,;:!?-]+$/, "")}…`;
 }
 
 export class MemStorage implements IStorage {
@@ -253,4 +246,5 @@ export class MemStorage implements IStorage {
   }
 }
 
-export const storage = new MemStorage();
+// Postgres (Neon) when DATABASE_URL is set; in-memory otherwise (local dev, or no database yet).
+export const storage: IStorage = hasDatabase ? new DbStorage() : new MemStorage();

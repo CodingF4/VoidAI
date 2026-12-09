@@ -25,7 +25,7 @@ export default {
           600: "#222230",
           500: "#2E2E40",
         },
-        ink: { DEFAULT: "#ECECF3", soft: "#B4B4C6", mute: "#7C7C92" },
+        ink: { DEFAULT: "#ECECF3", soft: "#B4B4C6", mute: "#9494AA" },
         glow: {
           DEFAULT: "#8B7CFF",
           strong: "#6F5CF6",
