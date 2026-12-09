@@ -73,9 +73,13 @@ async function initialize() {
   log("Starting server initialization...");
 
   if (hasDatabase) {
+    // Warm up in the background. Do NOT await and do NOT fail startup: if the database is asleep
+    // or briefly unreachable, requests still get through and the schema check is retried per request.
     log("Connecting to the database and checking tables...");
-    await ensureSchema();
-    log("Database ready.");
+    ensureSchema().then(
+      () => log("Database ready."),
+      (error) => console.error("Database warm-up failed (will retry on the next request):", error?.message),
+    );
   } else {
     log("DATABASE_URL is not set: using in-memory storage (data is lost on restart).");
   }
@@ -140,16 +144,27 @@ async function initialize() {
   return app;
 }
 
-const initPromise = initialize().catch((error) => {
-  console.error("Failed to start server:", error);
-  if (!isVercel) {
-    process.exit(1);
+// Never cache a failed start-up: if initialize() fails, forget it so the next request tries again.
+let initPromise: Promise<typeof app> | undefined;
+function getReadyApp(): Promise<typeof app> {
+  if (!initPromise) {
+    initPromise = initialize().catch((error) => {
+      initPromise = undefined;
+      console.error("Failed to start server:", error);
+      if (!isVercel) {
+        process.exit(1);
+      }
+      throw error;
+    });
   }
-  throw error;
-});
+  return initPromise;
+}
+
+// Start right away (local server, and warm-up on Vercel), exactly as before.
+void getReadyApp().catch(() => {});
 
 export default async function handler(req: Request, res: Response) {
-  const ready = await initPromise;
+  const ready = await getReadyApp();
   return ready(req, res);
 }
 
