@@ -1,6 +1,5 @@
 import { scrypt, randomBytes, timingSafeEqual } from "crypto";
 import { promisify } from "util";
-import path from "path";
 import type { User } from "@shared/schema";
 
 const scryptAsync = promisify(scrypt);
@@ -17,14 +16,6 @@ export async function comparePasswords(supplied: string, stored: string): Promis
   const hashedBuf = Buffer.from(hashed, "hex");
   const suppliedBuf = (await scryptAsync(supplied, salt, 64)) as Buffer;
   return hashedBuf.length === suppliedBuf.length && timingSafeEqual(hashedBuf, suppliedBuf);
-}
-
-/** Local disk in development; /tmp on Vercel (ephemeral, but writable). */
-export function getUploadsDir(): string {
-  if (process.env.VERCEL || process.env.UPLOADS_DIR) {
-    return process.env.UPLOADS_DIR || path.join("/tmp", "uploads");
-  }
-  return path.join(process.cwd(), "uploads");
 }
 
 /** Never send the password hash to the browser. */
