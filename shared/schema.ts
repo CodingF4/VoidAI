@@ -12,12 +12,23 @@ export const users = pgTable("users", {
   isAdmin: boolean("is_admin").default(false).notNull(),
 });
 
+// A saved chat ("conversation"). Every message belongs to one conversation.
+export const conversations = pgTable("conversations", {
+  id: serial("id").primaryKey(),
+  userId: integer("user_id").references(() => users.id).notNull(),
+  title: text("title").default("New chat").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
 export const messages = pgTable("messages", {
   id: serial("id").primaryKey(),
   content: text("content").notNull(),
   role: text("role", { enum: ["user", "assistant"] }).notNull(),
   timestamp: timestamp("timestamp").defaultNow().notNull(),
   userId: serial("user_id").references(() => users.id),
+  // Which chat this message belongs to (null only for very old rows saved before multi-chat).
+  conversationId: integer("conversation_id").references(() => conversations.id),
 });
 
 // User preferences table
@@ -57,7 +68,20 @@ export const insertMessageSchema = createInsertSchema(messages).pick({
   content: true,
   role: true,
   userId: true,
+  conversationId: true,
 });
+
+// Conversation schemas
+export const DEFAULT_CONVERSATION_TITLE = "New chat";
+export const MAX_CONVERSATION_TITLE_LENGTH = 100;
+const conversationTitleSchema = z
+  .string({ invalid_type_error: "Title must be text" })
+  .trim()
+  .min(1, "Title can't be empty")
+  .max(MAX_CONVERSATION_TITLE_LENGTH, `Title must be at most ${MAX_CONVERSATION_TITLE_LENGTH} characters`);
+export const createConversationSchema = z.object({ title: conversationTitleSchema.optional() });
+export const renameConversationSchema = z.object({ title: conversationTitleSchema });
+export const conversationIdSchema = z.coerce.number().int().positive();
 
 // Preference schemas
 export const insertPreferenceSchema = createInsertSchema(preferences)
@@ -73,6 +97,7 @@ export type AdminRegistration = z.infer<typeof adminRegistrationSchema>;
 export type User = typeof users.$inferSelect;
 export type InsertMessage = z.infer<typeof insertMessageSchema>;
 export type Message = typeof messages.$inferSelect;
+export type Conversation = typeof conversations.$inferSelect;
 export type InsertPreference = z.infer<typeof insertPreferenceSchema>;
 export type Preference = typeof preferences.$inferSelect;
 
