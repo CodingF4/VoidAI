@@ -2,7 +2,7 @@ import type { Express, Request, Response, NextFunction } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { insertMessageSchema, insertPreferenceSchema, guestToFullAccountSchema, createConversationSchema, renameConversationSchema, conversationIdSchema, type Conversation } from "@shared/schema";
-import { generateResponse, generateSummary, generateSuggestions, analyzeTopicConnections, processFileWithAI } from "./gemini";
+import { AIServiceError, generateResponse, generateSummary, generateSuggestions, analyzeTopicConnections, processFileWithAI } from "./gemini";
 import { setupAuth } from "./auth";
 import multer from "multer";
 import path from "path";
@@ -306,7 +306,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
             console.log("File processed successfully");
           } catch (fileError: any) {
             console.error("Error processing file:", fileError);
-            aiResponse = `I'm having trouble analyzing the file you uploaded (${name}). The error was: ${fileError.message}. Could you try uploading it again or perhaps in a different format?`;
+            aiResponse = `I'm having trouble analyzing the file you uploaded (${name}). Could you try uploading it again or perhaps in a different format?`;
           }
         } else {
           // Standard message processing without attachment
@@ -343,6 +343,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
       console.error("Error processing message:", error);
       if (error?.issues?.length) {
         return res.status(400).json({ message: "That message could not be sent. Please check it and try again." });
+      }
+      if (error instanceof AIServiceError) {
+        // Gemini failed: send a real error status with a friendly message (no internal details).
+        return res.status(error.status).json({ message: error.message });
       }
       res.status(500).json({ message: "Failed to process message" });
     }
@@ -402,7 +406,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       });
     } catch (error: any) {
       console.error("Error uploading file:", error);
-      res.status(500).json({ message: "Failed to upload file", error: error.message });
+      res.status(500).json({ message: "Failed to upload file" });
     }
   });
 
@@ -476,12 +480,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
         await fs.access(fullPath);
         console.log(`File exists check passed: ${fullPath}`);
       } catch (error) {
-        const errorMessage = error instanceof Error ? error.message : String(error);
-        console.error(`File not accessible: ${fullPath}`);
-        return res.status(404).json({ 
-          message: "File not found or not accessible", 
-          error: errorMessage
-        });
+        console.error(`File not accessible: ${fullPath}`, error);
+        return res.status(404).json({ message: "File not found or not accessible" });
       }
       
       // Process the file with Gemini
@@ -493,10 +493,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       });
     } catch (error: any) {
       console.error("Error analyzing file:", error);
-      res.status(500).json({ 
-        message: "Failed to analyze file", 
-        error: error.message 
-      });
+      res.status(500).json({ message: "Failed to analyze file" });
     }
   });
 
@@ -556,10 +553,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.json(summary);
     } catch (error: any) {
       console.error("Error generating summary:", error);
-      res.status(500).json({
-        message: "Failed to generate summary",
-        error: error.message
-      });
+      res.status(500).json({ message: "Failed to generate summary" });
     }
   });
 
@@ -576,10 +570,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.json(analysis);
     } catch (error: any) {
       console.error("Error analyzing topic connections:", error);
-      res.status(500).json({
-        message: "Failed to analyze topic connections",
-        error: error.message
-      });
+      res.status(500).json({ message: "Failed to analyze topic connections" });
     }
   });
 

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { Message } from "@shared/schema";
 import { Check, Copy } from "lucide-react";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import { VoidOrbMini } from "@/components/brand/void-orb";
 import { cn } from "@/lib/utils";
 
@@ -181,13 +183,20 @@ function AssistantBubble({
       <div className="min-w-0 max-w-[92%] md:max-w-[78%]">
         <div
           className={cn(
-            "whitespace-pre-wrap break-words rounded-[22px] rounded-tl-md border border-void-600/70 bg-void-800 px-4 py-3.5 leading-[1.65] text-ink",
+            "void-md break-words rounded-[22px] rounded-tl-md border border-void-600/70 bg-void-800 px-4 py-3.5 leading-[1.65] text-ink",
+            typing && "void-md--typing",
             size,
           )}
           aria-live={reveal ? "polite" : undefined}
         >
-          {content.slice(0, shown)}
-          {typing && <span className="stream-cursor" aria-hidden="true" />}
+          <ReactMarkdown
+            remarkPlugins={[remarkGfm]}
+            components={{
+              a: ({ node: _node, ...props }) => <a {...props} target="_blank" rel="noopener noreferrer" />,
+            }}
+          >
+            {content.slice(0, shown)}
+          </ReactMarkdown>
         </div>
         {!typing && (
           <div className="mt-1.5 flex gap-1 text-ink-mute">

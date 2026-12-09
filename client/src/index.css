@@ -90,3 +90,57 @@
     @apply w-full rounded-xl border border-void-500 bg-void-800 px-4 py-3.5 text-[16px] text-ink placeholder:text-ink-mute transition-colors focus:border-glow focus:outline-none;
   }
 }
+
+/* Assistant replies are Markdown. Readable spacing for paragraphs, lists and code. */
+@layer components {
+  .void-md > * + * { @apply mt-3; }
+  .void-md p { @apply whitespace-pre-wrap; }
+  .void-md strong { @apply font-semibold text-white; }
+  .void-md em { @apply italic; }
+  .void-md a { @apply text-glow underline underline-offset-2; }
+  .void-md ul { @apply list-disc space-y-1.5 pl-5 marker:text-glow; }
+  .void-md ol { @apply list-decimal space-y-1.5 pl-5 marker:text-glow; }
+  .void-md li > ul, .void-md li > ol { @apply mt-1.5; }
+  .void-md h1, .void-md h2, .void-md h3, .void-md h4 { @apply font-semibold text-white; }
+  .void-md h1 { @apply text-[1.25em]; }
+  .void-md h2 { @apply text-[1.15em]; }
+  .void-md h3, .void-md h4 { @apply text-[1.05em]; }
+  .void-md blockquote { @apply border-l-2 border-glow/50 pl-3 text-ink-soft; }
+  .void-md hr { @apply border-void-600; }
+  .void-md :not(pre) > code { @apply rounded-md bg-void-600 px-1.5 py-0.5 font-mono text-[0.88em]; }
+  .void-md pre { @apply overflow-x-auto rounded-xl border border-void-600 bg-void-950 p-3 font-mono text-[14px] leading-relaxed; }
+  .void-md table { @apply block w-full overflow-x-auto border-collapse text-[0.92em]; }
+  .void-md th, .void-md td { @apply border border-void-600 px-2.5 py-1.5 text-left; }
+  .void-md th { @apply bg-void-700 font-semibold; }
+
+  /* Blinking cursor at the end of a reply that is still being typed out */
+  .void-md--typing > :last-child::after,
+  .void-md--typing > :is(ul, ol):last-child > li:last-child::after {
+    content: "";
+    display: inline-block;
+    width: 8px;
+    height: 1.1em;
+    margin-left: 2px;
+    vertical-align: text-bottom;
+    border-radius: 2px;
+    background: #8b7cff;
+    animation: stream-blink 1s steps(2, start) infinite;
+  }
+  .void-md--typing > :is(ul, ol):last-child::after { content: none; }
+  .void-md--typing:empty::after {
+    content: "";
+    display: inline-block;
+    width: 8px;
+    height: 1.1em;
+    border-radius: 2px;
+    background: #8b7cff;
+    animation: stream-blink 1s steps(2, start) infinite;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .void-md--typing > :last-child::after,
+  .void-md--typing > :is(ul, ol):last-child > li:last-child::after {
+    animation: none;
+  }
+}

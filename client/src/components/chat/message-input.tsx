@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowUp, Paperclip, Square, X } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { FileUpload } from "./file-upload";
@@ -26,6 +26,9 @@ export function MessageInput({
   selectedFile,
 }: MessageInputProps) {
   const ref = useRef<HTMLTextAreaElement>(null);
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const formatSize = (bytes: number) =>
+    bytes < 1024 ? `${bytes} B` : bytes < 1024 * 1024 ? `${Math.round(bytes / 1024)} KB` : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 
   // Grow the box with the text (1 to about 6 lines).
   useEffect(() => {
@@ -44,7 +47,7 @@ export function MessageInput({
           <Paperclip className="h-4 w-4 shrink-0 text-glow" />
           <span className="min-w-0 flex-1 truncate">
             <span className="font-medium">{selectedFile.name}</span>
-            <span className="ml-2 text-ink-mute">({Math.round(selectedFile.size / 1024)} KB)</span>
+            <span className="ml-2 text-ink-mute">({formatSize(selectedFile.size)})</span>
           </span>
           <button
             type="button"
@@ -57,7 +60,7 @@ export function MessageInput({
         </div>
       )}
       <div className="flex items-end gap-2 rounded-[26px] border border-void-500 bg-void-800 p-2 pl-2 shadow-[0_10px_40px_-12px_rgba(0,0,0,.9)] transition-colors focus-within:border-glow">
-        <Dialog>
+        <Dialog open={uploadOpen} onOpenChange={setUploadOpen}>
           <DialogTrigger asChild>
             <button
               type="button"
@@ -71,7 +74,12 @@ export function MessageInput({
             <DialogHeader>
               <DialogTitle>Upload a file</DialogTitle>
             </DialogHeader>
-            <FileUpload onFileSelect={onFileSelect || (() => {})} />
+            <FileUpload
+              onFileSelect={(file) => {
+                onFileSelect?.(file);
+                setUploadOpen(false); // close the dialog once a file is chosen
+              }}
+            />
           </DialogContent>
         </Dialog>
         <textarea
