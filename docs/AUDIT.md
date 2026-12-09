@@ -10,7 +10,7 @@ This is a hands-on review of VOID CHAT (the code in this repo and the live site 
 - VOID CHAT is now **100% free**. The Pro/Elite plans, subscription page, Stripe code and upgrade buttons are gone.
 - The project is now **open source** (MIT license, README, contributing guide).
 - Several **security problems were fixed** (the server was sending password hashes to the browser, uploaded files were public and could run as web pages, and more).
-- **The biggest problem still open: data lives in server memory.** On Vercel, the app runs as several copies at once, and each copy has its own memory. In testing, 6 requests sent at the same moment right after logging in were answered with "not signed in" about 60% of the time. Real users will be randomly signed out and lose chats. A real database fixes this (already being built in PR #3, Neon Postgres).
+- **The biggest problem still open: data lives in server memory.** On Vercel, the app runs as several copies at once, and each copy has its own memory. In testing, 6 requests sent at the same moment right after logging in were answered with "not signed in" about two thirds of the time (12 of 18). Real users will be randomly signed out and lose chats. A real database fixes this (already being built in PR #3, Neon Postgres).
 
 ## What was fixed in this pass
 
