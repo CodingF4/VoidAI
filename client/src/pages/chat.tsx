@@ -322,15 +322,15 @@ export default function Chat() {
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-48">
-        <DropdownMenuItem disabled={messages.length === 0} onSelect={() => setSummaryOpen(true)}>
+        <DropdownMenuItem className="min-h-11" disabled={messages.length === 0} onSelect={() => setSummaryOpen(true)}>
           <FileText className="mr-2 h-4 w-4" /> Summary
         </DropdownMenuItem>
-        <DropdownMenuItem disabled={messages.length === 0} onSelect={shareChat}>
+        <DropdownMenuItem className="min-h-11" disabled={messages.length === 0} onSelect={shareChat}>
           <Share2 className="mr-2 h-4 w-4" /> Share chat
         </DropdownMenuItem>
         <DropdownMenuItem
           disabled={messages.length === 0}
-          className="text-destructive focus:text-destructive"
+          className="min-h-11 text-destructive focus:text-destructive"
           onSelect={() => setConfirmClear(true)}
         >
           <Trash2 className="mr-2 h-4 w-4" /> Clear chat

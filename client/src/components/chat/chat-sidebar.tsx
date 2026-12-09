@@ -189,6 +189,7 @@ export function ChatSidebar({
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end" className="w-40">
                         <DropdownMenuItem
+                          className="min-h-11"
                           onSelect={() => {
                             setRenameValue(c.title);
                             setRenaming(c);
@@ -197,7 +198,7 @@ export function ChatSidebar({
                           <Pencil className="mr-2 h-4 w-4" /> Rename
                         </DropdownMenuItem>
                         <DropdownMenuItem
-                          className="text-destructive focus:text-destructive"
+                          className="min-h-11 text-destructive focus:text-destructive"
                           onSelect={() => setDeleting(c)}
                         >
                           <Trash2 className="mr-2 h-4 w-4" /> Delete
