@@ -157,7 +157,7 @@ function friendlyError(error: any): string {
       .map((i: any) => {
         const field = i.path?.[i.path.length - 1];
         // Zod's default for a missing field is just "Required"; say which one.
-        if (i.message === "Required" && typeof field === "string") {
+        if ((i.message === "Required" || (i.code === "invalid_type" && i.message.includes("received undefined"))) && typeof field === "string") {
           return `${field.charAt(0).toUpperCase()}${field.slice(1)} is required`;
         }
         return i.message;
