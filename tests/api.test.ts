@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import test from "node:test";
 import assert from "node:assert/strict";
 import express from "express";
@@ -56,10 +57,57 @@ test("sessions, conversation isolation, uploads and safe AI failure", async t =>
   assert.equal(await (await request(url, alice)).text(), "hello");
   assert.equal((await request(url, bob)).status, 404);
   assert.equal((await request("/api/analyze-file", bob, {filePath:url})).status, 404);
+  if (hasDatabase) {
+    const key = randomUUID();
+    const now = Date.now();
+    assert((await consume("worker", key, 60000, 1, now)).allowed);
+    const sid = decodeURIComponent(alice.split("=")[1]).slice(2).split(".")[0];
+    execFileSync(process.execPath, ["--import", "tsx", "tests/second-worker.ts",
+      sid, String(user.id), String(chat.id), url.split("/").pop().split(".")[0], key, String(now)],
+      {timeout:15000});
+  }
   const failure = await request("/api/messages", alice, {...message, getResponse:true});
   assert.equal(failure.status, 502);
   assert.doesNotMatch(await failure.text(), /GEMINI_API_KEY|stack/);
   assert.equal((await request(path, bob, undefined, "DELETE")).status, 404);
   assert.equal((await request(path, alice, undefined, "DELETE")).status, 204);
   assert.equal((await request(path + "/messages", alice)).status, 404);
+});
+
+const { consume, reserveGeminiAttempt, LimitError } = await import("../server/rate-limit");
+const { ensureSchema, hasDatabase } = await import("../server/db");
+
+test("concurrent increments, separate scopes, windows and expiry", async () => {
+  if (hasDatabase) await ensureSchema();
+  const key = randomUUID();
+  const now = Math.floor(Date.now()/60000)*60000;
+  const attempts = await Promise.all(Array.from({length: 24}, () => consume("chat", key, 60000, 5, now)));
+  assert.equal(attempts.filter(a => a.allowed).length, 5);
+  assert.equal((await consume("chat", key, 60000, 5, now+59000)).retry, 1);
+  assert((await consume("ai", key, 60000, 5, now)).allowed);
+  assert((await consume("chat", key, 60000, 5, now+60000)).allowed);
+});
+
+test("daily quota counts retries and returns a safe 429 before another call", async t => {
+  process.env.GEMINI_API_KEY = "mock";
+  process.env.GEMINI_DAILY_REQUEST_LIMIT = "1";
+  const { generateResponse } = await import("../server/gemini");
+  const mock = t.mock.method(globalThis, "fetch", async () =>
+    Response.json({error:{message:"unavailable"}}, {status:503}));
+  await assert.rejects(generateResponse([{role:"user",content:"hi"}]),
+    e => e instanceof LimitError && e.status === 429 && e.retry > 0);
+  assert.equal(mock.mock.callCount(), 1);
+  process.env.GEMINI_DAILY_REQUEST_LIMIT = "invalid";
+  await assert.rejects(reserveGeminiAttempt(), e => e instanceof LimitError && e.status === 503);
+  delete process.env.GEMINI_DAILY_REQUEST_LIMIT;
+  delete process.env.GEMINI_API_KEY;
+});
+
+test("production refuses to use process-local counters", {skip:hasDatabase}, async () => {
+  process.env.NODE_ENV = "production";
+  try {
+    await assert.rejects(consume("auth", "test", 1000, 1), /Shared counters/);
+  } finally {
+    process.env.NODE_ENV = "test";
+  }
 });

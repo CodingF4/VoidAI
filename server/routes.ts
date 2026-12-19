@@ -10,7 +10,7 @@ import path from "path";
 import express from "express";
 import crypto from 'crypto';
 import { hashPassword, publicUser } from './utils';
-import { rateLimit } from './rate-limit';
+import { rateLimit, LimitError } from './rate-limit';
 
 
 // File types people can upload, and the file extension used in their download link.
@@ -85,14 +85,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
   setupAuth(app);
 
   // Limits (protect the shared Gemini key from abuse; everyone gets the same free limits)
-  const guestLimiter = rateLimit({ windowMs: 60 * 60 * 1000, max: 30, message: "Too many guest sessions from this network. Please try again later." });
-  const chatLimiter = rateLimit({
+  const guestLimiter = rateLimit({ scope: "guest", windowMs: 60 * 60 * 1000, max: 30, message: "Too many guest sessions from this network. Please try again later." });
+  const chatLimiter = rateLimit({ scope: "chat",
     windowMs: 10 * 60 * 1000,
     max: 60,
     key: (req) => `u${req.user?.id ?? req.ip}`,
     message: "You're sending messages very quickly. Please wait a minute and try again.",
   });
-  const aiLimiter = rateLimit({
+  const aiLimiter = rateLimit({ scope: "ai",
     windowMs: 10 * 60 * 1000,
     max: 60,
     key: (req) => `u${req.user?.id ?? req.ip}`,
@@ -303,6 +303,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
             console.log("File processed successfully");
           } catch (fileError: any) {
+            if (fileError instanceof LimitError) throw fileError;
             console.error("Error processing file:", fileError);
             aiResponse = `I'm having trouble analyzing the file you uploaded (${typeof name === 'string' ? name.slice(0, 100) : 'file'}). Could you try uploading it again or perhaps in a different format?`;
           }
@@ -338,6 +339,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         res.json(message);
       }
     } catch (error: any) {
+      if (error instanceof LimitError) return error.send(res);
       console.error("Error processing message:", error);
       if (error?.issues?.length) {
         return res.status(400).json({ message: "That message could not be sent. Please check it and try again." });
@@ -505,6 +507,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         analysis
       });
     } catch (error: any) {
+      if (error instanceof LimitError) return error.send(res);
       console.error("Error analyzing file:", error);
       res.status(500).json({ message: "Failed to analyze file" });
     }
@@ -543,6 +546,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const suggestions = await generateSuggestions();
       res.json(suggestions);
     } catch (error) {
+      if (error instanceof LimitError) return error.send(res);
       console.error("Error generating suggestions:", error);
       res.status(500).json({ message: "Failed to generate suggestions" });
     }
@@ -576,6 +580,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       summaryCache.set(cacheKey, summary);
       res.json(summary);
     } catch (error: any) {
+      if (error instanceof LimitError) return error.send(res);
       console.error("Error generating summary:", error);
       if (error instanceof AIServiceError) {
         return res.status(error.status).json({ message: error.message });
@@ -596,6 +601,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const analysis = await analyzeTopicConnections(formattedMessages);
       res.json(analysis);
     } catch (error: any) {
+      if (error instanceof LimitError) return error.send(res);
       console.error("Error analyzing topic connections:", error);
       res.status(500).json({ message: "Failed to analyze topic connections" });
     }

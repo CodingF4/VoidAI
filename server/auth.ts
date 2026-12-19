@@ -15,7 +15,7 @@ declare global {
 
 export function setupAuth(app: Express) {
   // Slow down password guessing / signup spam: 20 attempts per 10 minutes per IP.
-  const authLimiter = rateLimit({ windowMs: 10 * 60 * 1000, max: 20, message: "Too many attempts. Please wait a few minutes and try again." });
+  const authLimiter = rateLimit({ scope: "auth", windowMs: 10 * 60 * 1000, max: 20, message: "Too many attempts. Please wait a few minutes and try again." });
 
   if (!process.env.SESSION_SECRET) {
     throw new Error("SESSION_SECRET environment variable is required");
