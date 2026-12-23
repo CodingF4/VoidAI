@@ -7,5 +7,9 @@ export const MIGRATIONS: { name: string; sql: string }[] = [
   {
     "name": "0001_uploads.sql",
     "sql": "CREATE TABLE \"uploads\" (\n\t\"id\" text PRIMARY KEY NOT NULL,\n\t\"user_id\" integer NOT NULL,\n\t\"filename\" text NOT NULL,\n\t\"mime_type\" text NOT NULL,\n\t\"size\" integer NOT NULL,\n\t\"data\" bytea NOT NULL,\n\t\"created_at\" timestamp DEFAULT now() NOT NULL\n);\n--> statement-breakpoint\nALTER TABLE \"uploads\" ADD CONSTRAINT \"uploads_user_id_users_id_fk\" FOREIGN KEY (\"user_id\") REFERENCES \"public\".\"users\"(\"id\") ON DELETE no action ON UPDATE no action;--> statement-breakpoint\nCREATE INDEX \"uploads_user_created_idx\" ON \"uploads\" USING btree (\"user_id\",\"created_at\");"
+  },
+  {
+    "name": "0002_request_limits.sql",
+    "sql": "CREATE TABLE IF NOT EXISTS request_limits (\n  bucket text PRIMARY KEY,\n  hits integer NOT NULL,\n  expires_at timestamptz NOT NULL\n);\n--> statement-breakpoint\nCREATE INDEX IF NOT EXISTS request_limits_expiry_idx ON request_limits (expires_at);\n"
   }
 ];

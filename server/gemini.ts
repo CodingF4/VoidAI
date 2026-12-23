@@ -1,3 +1,4 @@
+import { reserveGeminiAttempt, LimitError } from "./rate-limit";
 import { GoogleGenerativeAI } from "@google/generative-ai";
 
 const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
@@ -65,6 +66,7 @@ async function generateWithRetry(
 ) {
   const delays = [600, 1500];
   for (let attempt = 0; ; attempt++) {
+    await reserveGeminiAttempt();
     try {
       return await model.generateContent(request);
     } catch (error: any) {
@@ -127,6 +129,7 @@ export async function generateResponse(messages: ChatMessage[]): Promise<string>
     }
     return text;
   } catch (error: any) {
+    if (error instanceof LimitError) throw error;
     if (error instanceof AIServiceError) throw error;
     console.error("Gemini API error:", error);
     // Let the route report a real error instead of saving a fake "assistant" message.
@@ -156,6 +159,7 @@ export async function generateSummary(messages: ChatMessage[]): Promise<{
       keyInsights: insights,
     };
   } catch (error: any) {
+    if (error instanceof LimitError) throw error;
     // The real cause is logged here; the person sees a short, safe message (with a retry button).
     console.error("Gemini Summary API error:", error);
     throw new AIServiceError("The summary isn't available right now. Please try again in a moment.");
@@ -192,6 +196,7 @@ export async function generateSuggestions(): Promise<Array<{ text: string; categ
       category: suggestion.category,
     }));
   } catch (error: any) {
+    if (error instanceof LimitError) throw error;
     console.error("Gemini Suggestions API error:", error);
     return fallback;
   }
@@ -238,6 +243,7 @@ export async function analyzeTopicConnections(messages: ChatMessage[]): Promise<
       ),
     };
   } catch (error: any) {
+    if (error instanceof LimitError) throw error;
     console.error("Gemini Topic Analysis error:", error);
     throw new Error(`Failed to analyze topic connections. Error: ${error.message}`);
   }
@@ -285,6 +291,7 @@ export async function analyzeTrends(messages: ChatMessage[]): Promise<{
       engagementScore: parsed.engagementScore || 0,
     };
   } catch (error: any) {
+    if (error instanceof LimitError) throw error;
     console.error("Gemini Trend Analysis error:", error);
     throw new Error(`Failed to analyze conversation trends. Error: ${error.message}`);
   }
@@ -336,6 +343,7 @@ export async function processFileWithAI(file: FileForAI, userQuery: string): Pro
     }
     throw new Error(`Unsupported file type: ${mimeType}`);
   } catch (error: any) {
+    if (error instanceof LimitError) throw error;
     console.error("File processing error:", error);
     throw new Error(`Failed to process file: ${error.message}`);
   }

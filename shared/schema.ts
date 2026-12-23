@@ -136,3 +136,8 @@ export const guestToFullAccountSchema = z.object({
   email: z.string().email("Please enter a valid email address"),
   password: z.string().min(6, "Password must be at least 6 characters"),
 });
+export const requestLimits = pgTable("request_limits", {
+  bucket: text("bucket").primaryKey(),
+  hits: integer("hits").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+}, table => [index("request_limits_expiry_idx").on(table.expiresAt)]);
