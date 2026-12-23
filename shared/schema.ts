@@ -102,7 +102,7 @@ export const insertMessageSchema = createInsertSchema(messages).pick({
 export const DEFAULT_CONVERSATION_TITLE = "New chat";
 export const MAX_CONVERSATION_TITLE_LENGTH = 100;
 const conversationTitleSchema = z
-  .string({ invalid_type_error: "Title must be text" })
+  .string({ error: "Title must be text" })
   .trim()
   .min(1, "Title can't be empty")
   .max(MAX_CONVERSATION_TITLE_LENGTH, `Title must be at most ${MAX_CONVERSATION_TITLE_LENGTH} characters`);

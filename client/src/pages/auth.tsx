@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { useEffect, useState } from "react";
 import { useLocation } from "wouter";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -177,7 +178,10 @@ function AuthSheet({
 }) {
   const { loginMutation, registerMutation, adminRegisterMutation } = useAuth();
   const form = useForm({
-    resolver: zodResolver(tab === "admin" ? adminRegistrationSchema : insertUserSchema),
+    resolver: zodResolver(insertUserSchema.extend({
+      adminCode: tab === "admin" ? adminRegistrationSchema.shape.adminCode : z.string().optional(),
+      rememberMe: z.boolean().optional(),
+    })),
     defaultValues: { username: "", password: "", adminCode: "", rememberMe: false },
   });
   const errors = form.formState.errors as Record<string, { message?: string } | undefined>;
